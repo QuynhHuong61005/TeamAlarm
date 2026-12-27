@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-group_scheduler_db}
+      POSTGRES_USER: ${DB_USER:-teamalarm}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me-db-password}
+    volumes:
+      - teamalarm_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-teamalarm} -d ${DB_NAME:-group_scheduler_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  teamalarm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-group_scheduler_db}
+      DB_USER: ${DB_USER:-teamalarm}
+      DB_PASSWORD: ${DB_PASSWORD:-change-me-db-password}
+      DB_SSLMODE: disable
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?Vui long dat AUTH_TOKEN_SECRET toi thieu 32 ky tu trong file .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-Quản trị viên}
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-smtp.gmail.com}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_SMTP_USER: ${MAIL_SMTP_USER:-}
+      MAIL_SMTP_PASSWORD: ${MAIL_SMTP_PASSWORD:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-TeamAlarm}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
+      AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-15}
+
+volumes:
+  teamalarm_pgdata:

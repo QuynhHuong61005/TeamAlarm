@@ -1,0 +1,22 @@
+package com.mycompany.teamalarm.model;
+
+public enum NotificationType {
+    REMINDER,
+    ALARM_PING,
+    EVENT_CREATED,
+    EVENT_UPDATED,
+    EVENT_CANCELLED,
+    GROUP_INVITE,
+    ROLE_CHANGED,
+    POLL_CREATED,
+    POLL_CLOSED,
+    POLL_FINALIZED,
+    TASK_ASSIGNED,
+    TASK_UPDATED,
+    TASK_COMPLETED,
+    TASK_REMINDER,
+    TASK_OVERDUE,
+    TASK_PING,
+    TASK_UNASSIGNED,
+    SYSTEM
+}

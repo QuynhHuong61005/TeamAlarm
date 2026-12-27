@@ -1,0 +1,21 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Build outputs
+TeamAlarm/target/
+TeamAlarmWeb/dist/
+TeamAlarmWeb/node_modules/
+*.jar
+*.zip
+
+# Internal planning docs
+docs/superpowers/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
