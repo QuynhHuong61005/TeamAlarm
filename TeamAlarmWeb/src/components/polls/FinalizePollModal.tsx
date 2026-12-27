@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Bell, CalendarCheck, Clock, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { Bell, CalendarCheck, Clock, Loader2, Plus, Trash2, Video, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { wsClient } from '../../lib/wsClient';
+import { resolveMeetingLink } from '../../lib/meetingLink';
 import { EVENT_COLORS } from '../../lib/permissions';
 import { summarizeFinalizeRsvpPreview } from '../../lib/pollRanking';
 import { formatDateVN, formatTimeVN, formatWeekdayShortVN } from '../../lib/dateUtils';
@@ -41,6 +42,7 @@ export function FinalizePollModal({
 
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
+  const [meetingUrl, setMeetingUrl] = useState('');
   const [description, setDescription] = useState('');
   const [color, setColor] = useState('#2563EB');
   const [reminders, setReminders] = useState<EventReminderSlot[]>([
@@ -53,6 +55,7 @@ export function FinalizePollModal({
     if (!poll || !option) return;
     setTitle(poll.title);
     setLocation(poll.location || '');
+    setMeetingUrl(poll.meetingUrl || '');
     setDescription(poll.description || '');
     setColor(poll.color || '#2563EB');
     setReminders([{ remindBeforeMinutes: 15, channel: 'WEBSOCKET' }]);
@@ -76,6 +79,7 @@ export function FinalizePollModal({
           title: title.trim() || poll.title,
           description: description.trim(),
           location: location.trim(),
+          meetingUrl: meetingUrl.trim(),
           color,
           reminders,
         },
@@ -97,7 +101,7 @@ export function FinalizePollModal({
         onSubmit={handleSubmit}
         role="dialog"
         aria-modal="true"
-        className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-2xl sm:rounded-2xl"
+        className="ta-glass-strong animate-popover-in relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2">
@@ -165,6 +169,29 @@ export function FinalizePollModal({
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="Google Meet / Phòng học"
+                className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-primary"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+                  <Video className="h-3.5 w-3.5" /> Link họp trực tuyến
+                </label>
+                {(() => {
+                  const detected = resolveMeetingLink(meetingUrl, null);
+                  return detected ? (
+                    <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                      {detected.label}
+                    </span>
+                  ) : null;
+                })()}
+              </div>
+              <input
+                type="url"
+                value={meetingUrl}
+                onChange={(e) => setMeetingUrl(e.target.value)}
+                placeholder="https://meet.google.com/... hoặc https://zoom.us/j/..."
                 className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-primary"
               />
             </div>

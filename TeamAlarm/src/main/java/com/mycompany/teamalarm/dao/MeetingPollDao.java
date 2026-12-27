@@ -40,8 +40,8 @@ public class MeetingPollDao {
     public MeetingPoll insertPoll(Connection conn, MeetingPoll poll) throws SQLException {
         String sql = """
                 INSERT INTO meeting_polls
-                    (group_id, created_by, title, description, location, color, duration_minutes, deadline_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (group_id, created_by, title, description, location, meeting_url, color, duration_minutes, deadline_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -50,10 +50,11 @@ public class MeetingPollDao {
             ps.setString(3, poll.getTitle());
             ps.setString(4, poll.getDescription());
             ps.setString(5, poll.getLocation());
-            ps.setString(6, poll.getColor() != null ? poll.getColor() : "#2563EB");
-            ps.setInt(7, poll.getDurationMinutes());
-            JdbcUtil.setOffsetDateTime(ps, 8, poll.getDeadlineAt());
-            ps.setString(9, (poll.getStatus() != null ? poll.getStatus() : PollStatus.OPEN).name());
+            ps.setString(6, poll.getMeetingUrl());
+            ps.setString(7, poll.getColor() != null ? poll.getColor() : "#2563EB");
+            ps.setInt(8, poll.getDurationMinutes());
+            JdbcUtil.setOffsetDateTime(ps, 9, poll.getDeadlineAt());
+            ps.setString(10, (poll.getStatus() != null ? poll.getStatus() : PollStatus.OPEN).name());
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 poll.setId(rs.getLong(1));
@@ -125,6 +126,7 @@ public class MeetingPollDao {
                 p.setTitle(rs.getString("title"));
                 p.setDescription(rs.getString("description"));
                 p.setLocation(rs.getString("location"));
+                p.setMeetingUrl(rs.getString("meeting_url"));
                 p.setColor(rs.getString("color"));
                 p.setDurationMinutes(rs.getInt("duration_minutes"));
                 p.setDeadlineAt(JdbcUtil.getOffsetDateTime(rs, "deadline_at"));
@@ -498,6 +500,7 @@ public class MeetingPollDao {
         p.setTitle(rs.getString("title"));
         p.setDescription(rs.getString("description"));
         p.setLocation(rs.getString("location"));
+        p.setMeetingUrl(rs.getString("meeting_url"));
         p.setColor(rs.getString("color"));
         p.setDurationMinutes(rs.getInt("duration_minutes"));
         p.setDeadlineAt(JdbcUtil.getOffsetDateTime(rs, "deadline_at"));

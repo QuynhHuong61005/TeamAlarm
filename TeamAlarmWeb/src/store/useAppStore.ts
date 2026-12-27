@@ -11,10 +11,23 @@ import type {
   TaskItem,
   ToastMessage,
   User,
+  UserPreferences,
   WsConnectionStatus,
 } from '../types/api';
 import { getEventKey } from '../lib/recurrence';
 import { getAlarmKey, getAlarmKind } from '../lib/taskUtils';
+import { DEFAULT_USER_PREFERENCES } from '../lib/userPreferences';
+import { startOfDay } from '../lib/dateUtils';
+import { useFocusStore } from './useFocusStore';
+
+function isWithinUpcoming48h(ev: CalendarEvent): boolean {
+  const start = new Date(ev.startTime).getTime();
+  const end = new Date(ev.endTime).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end)) return false;
+  const winStart = startOfDay(new Date()).getTime();
+  const winEnd = winStart + 48 * 60 * 60_000;
+  return start < winEnd && end > winStart;
+}
 
 const THEME_KEY = 'teamalarm_theme';
 
@@ -43,13 +56,16 @@ export interface AppState {
   authChecked: boolean;
   user: User | null;
   appConfig: AppConfig;
+  preferences: UserPreferences;
   wsStatus: WsConnectionStatus;
   theme: 'light' | 'dark';
 
   groups: Map<number, GroupSummary>;
   groupMembers: Map<number, GroupMember[]>;
   groupOnlineIds: Map<number, Set<number>>;
+  userProfileOverrides: Map<number, { fullName?: string; avatarUrl: string | null }>;
   events: Map<string, CalendarEvent>;
+  upcomingEvents: Map<string, CalendarEvent>;
   tasks: Map<number, TaskItem>;
   taskBadgeCount: number;
   showTaskDeadlinesOnCalendar: boolean;
@@ -74,6 +90,7 @@ export interface AppState {
   setAuthChecked: (checked: boolean) => void;
   setUser: (user: User | null) => void;
   setAppConfig: (cfg: AppConfig) => void;
+  setPreferences: (prefs: UserPreferences) => void;
   setWsStatus: (status: WsConnectionStatus) => void;
   toggleTheme: () => void;
   clearWorkspace: () => void;
@@ -81,14 +98,17 @@ export interface AppState {
   setGroups: (list: GroupSummary[]) => void;
   setGroupDetail: (groupId: number, members: GroupMember[], onlineIds: number[]) => void;
   updatePresence: (userId: number, online: boolean, groupIds: number[]) => void;
+  applyUserProfileUpdate: (updated: { id: number; fullName?: string; avatarUrl?: string | null }) => void;
 
   replaceEvents: (list: CalendarEvent[]) => void;
+  replaceUpcomingEvents: (list: CalendarEvent[]) => void;
   mergeEvents: (list: CalendarEvent[]) => void;
   applyEventChange: (changeType: string, ev: CalendarEvent) => void;
   setEventOptimistic: (ev: CalendarEvent) => void;
   rollbackEvent: (previous: CalendarEvent) => void;
 
   replaceTasks: (list: TaskItem[]) => void;
+  mergeTasks: (list: TaskItem[]) => void;
   upsertTask: (task: TaskItem) => void;
   removeTask: (taskId: number) => void;
   setTaskBadgeCount: (count: number) => void;
@@ -122,13 +142,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   authChecked: false,
   user: null,
   appConfig: { appEnv: 'development', mailEnabled: false, aiEnabled: false, version: '2.0.0' },
+  preferences: DEFAULT_USER_PREFERENCES,
   wsStatus: 'DISCONNECTED',
   theme: getInitialTheme(),
 
   groups: new Map(),
   groupMembers: new Map(),
   groupOnlineIds: new Map(),
+  userProfileOverrides: new Map(),
   events: new Map(),
+  upcomingEvents: new Map(),
   tasks: new Map(),
   taskBadgeCount: 0,
   showTaskDeadlinesOnCalendar: true,
@@ -152,6 +175,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setAuthChecked: (authChecked) => set({ authChecked }),
   setUser: (user) => set({ user }),
   setAppConfig: (appConfig) => set({ appConfig }),
+  setPreferences: (preferences) => set({ preferences }),
   setWsStatus: (wsStatus) => set({ wsStatus }),
 
   toggleTheme: () => {
@@ -163,10 +187,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearWorkspace: () =>
     set({
       user: null,
+      preferences: DEFAULT_USER_PREFERENCES,
       groups: new Map(),
       groupMembers: new Map(),
       groupOnlineIds: new Map(),
+      userProfileOverrides: new Map(),
       events: new Map(),
+      upcomingEvents: new Map(),
       tasks: new Map(),
       taskBadgeCount: 0,
       invitations: [],
@@ -209,6 +236,105 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ groupOnlineIds: nextOnline });
   },
 
+  applyUserProfileUpdate: (updated) => {
+    if (!updated || updated.id == null) return;
+    const uid = Number(updated.id);
+    const nextAvatarUrl = updated.avatarUrl ?? null;
+    const st = get();
+
+    const nextOverrides = new Map(st.userProfileOverrides);
+    nextOverrides.set(uid, {
+      fullName: updated.fullName,
+      avatarUrl: nextAvatarUrl,
+    });
+
+    const nextUser =
+      st.user && Number(st.user.id) === uid
+        ? {
+            ...st.user,
+            fullName: updated.fullName ?? st.user.fullName,
+            avatarUrl: nextAvatarUrl,
+          }
+        : st.user;
+
+    const nextGroupMembers = new Map(st.groupMembers);
+    for (const [gid, members] of nextGroupMembers.entries()) {
+      if (members.some((m) => Number(m.userId) === uid)) {
+        nextGroupMembers.set(
+          gid,
+          members.map((m) =>
+            Number(m.userId) === uid
+              ? { ...m, fullName: updated.fullName ?? m.fullName, avatarUrl: nextAvatarUrl }
+              : m,
+          ),
+        );
+      }
+    }
+
+    const nextTasks = new Map(st.tasks);
+    for (const [tid, task] of nextTasks.entries()) {
+      if (task.assigneeId != null && Number(task.assigneeId) === uid) {
+        nextTasks.set(tid, {
+          ...task,
+          assigneeFullName: updated.fullName ?? task.assigneeFullName,
+          assigneeAvatarUrl: nextAvatarUrl,
+        });
+      }
+    }
+
+    const nextEvents = new Map(st.events);
+    for (const [key, ev] of nextEvents.entries()) {
+      if (ev.participants?.some((p) => Number(p.userId) === uid)) {
+        nextEvents.set(key, {
+          ...ev,
+          participants: ev.participants.map((p) =>
+            Number(p.userId) === uid
+              ? { ...p, fullName: updated.fullName ?? p.fullName, avatarUrl: nextAvatarUrl }
+              : p,
+          ),
+        });
+      }
+    }
+
+    const nextRosters = new Map(st.eventAlarmRosters);
+    for (const [fid, roster] of nextRosters.entries()) {
+      if (roster.some((r) => Number(r.userId) === uid)) {
+        nextRosters.set(
+          fid,
+          roster.map((r) =>
+            Number(r.userId) === uid
+              ? { ...r, fullName: updated.fullName ?? r.fullName, avatarUrl: nextAvatarUrl }
+              : r,
+          ),
+        );
+      }
+    }
+
+    const nextAlarms = st.activeAlarms.map((a) =>
+      getAlarmKind(a) === 'EVENT' && 'teamRoster' in a && Array.isArray(a.teamRoster)
+        ? {
+            ...a,
+            teamRoster: a.teamRoster.map((r) =>
+              Number(r.userId) === uid
+                ? { ...r, fullName: updated.fullName ?? r.fullName, avatarUrl: nextAvatarUrl }
+                : r,
+            ),
+          }
+        : a,
+    );
+
+    set({
+      user: nextUser,
+      userProfileOverrides: nextOverrides,
+      groupMembers: nextGroupMembers,
+      tasks: nextTasks,
+      events: nextEvents,
+      eventAlarmRosters: nextRosters,
+      activeAlarms: nextAlarms,
+      activeAlarm: nextAlarms[0] ?? null,
+    });
+  },
+
   replaceEvents: (list) => {
     const next = new Map<string, CalendarEvent>();
     for (const ev of list) {
@@ -219,8 +345,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ events: next });
   },
 
+  replaceUpcomingEvents: (list) => {
+    const next = new Map<string, CalendarEvent>();
+    for (const ev of list) {
+      if (ev && ev.id != null) {
+        next.set(getEventKey(ev), ev);
+      }
+    }
+    set({ upcomingEvents: next });
+  },
+
   mergeEvents: (list) => {
     const next = new Map(get().events);
+    const nextUpcoming = new Map(get().upcomingEvents);
     for (const ev of list) {
       if (!ev || ev.id == null) continue;
       const key = getEventKey(ev);
@@ -228,18 +365,27 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!existing || Number(ev.version || 0) >= Number(existing.version || 0)) {
         next.set(key, ev);
       }
+      if (isWithinUpcoming48h(ev)) {
+        const upExisting = nextUpcoming.get(key);
+        if (!upExisting || Number(ev.version || 0) >= Number(upExisting.version || 0)) {
+          nextUpcoming.set(key, ev);
+        }
+      }
     }
-    set({ events: next });
+    set({ events: next, upcomingEvents: nextUpcoming });
   },
 
   applyEventChange: (changeType, ev) => {
     if (!ev || ev.id == null) return;
     const key = getEventKey(ev);
     const next = new Map(get().events);
+    const nextUpcoming = new Map(get().upcomingEvents);
     if (changeType === 'DELETED') {
       next.delete(key);
       next.delete(String(ev.id));
-      set({ events: next });
+      nextUpcoming.delete(key);
+      nextUpcoming.delete(String(ev.id));
+      set({ events: next, upcomingEvents: nextUpcoming });
       return;
     }
     const existing = next.get(key);
@@ -248,19 +394,41 @@ export const useAppStore = create<AppState>((set, get) => ({
     } else {
       next.set(key, ev);
     }
-    set({ events: next });
+    if (isWithinUpcoming48h(ev)) {
+      const upExisting = nextUpcoming.get(key);
+      if (upExisting && changeType === 'RSVP_UPDATED') {
+        nextUpcoming.set(key, { ...upExisting, version: ev.version ?? upExisting.version });
+      } else {
+        nextUpcoming.set(key, ev);
+      }
+    } else {
+      nextUpcoming.delete(key);
+    }
+    set({ events: next, upcomingEvents: nextUpcoming });
   },
 
   setEventOptimistic: (ev) => {
+    const key = getEventKey(ev);
     const next = new Map(get().events);
-    next.set(getEventKey(ev), ev);
-    set({ events: next });
+    next.set(key, ev);
+    const nextUpcoming = new Map(get().upcomingEvents);
+    if (isWithinUpcoming48h(ev)) {
+      nextUpcoming.set(key, ev);
+    } else {
+      nextUpcoming.delete(key);
+    }
+    set({ events: next, upcomingEvents: nextUpcoming });
   },
 
   rollbackEvent: (previous) => {
+    const key = getEventKey(previous);
     const next = new Map(get().events);
-    next.set(getEventKey(previous), previous);
-    set({ events: next });
+    next.set(key, previous);
+    const nextUpcoming = new Map(get().upcomingEvents);
+    if (isWithinUpcoming48h(previous)) {
+      nextUpcoming.set(key, previous);
+    }
+    set({ events: next, upcomingEvents: nextUpcoming });
   },
 
   replaceTasks: (list) => {
@@ -269,6 +437,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (t && t.id != null) {
         next.set(Number(t.id), t);
       }
+    }
+    set({ tasks: next });
+  },
+
+  mergeTasks: (list) => {
+    const next = new Map(get().tasks);
+    for (const t of list) {
+      if (!t || t.id == null) continue;
+      next.set(Number(t.id), t);
     }
     set({ tasks: next });
   },
@@ -412,6 +589,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ unvotedOpenPollCount: Math.max(0, Number(unvotedOpenPollCount) || 0) }),
 
   pushToast: (text, variant = 'info') => {
+    const focus = useFocusStore.getState();
+    if (
+      focus.status === 'RUNNING' &&
+      focus.quietToasts &&
+      (variant === 'info' || variant === 'success')
+    ) {
+      return;
+    }
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, variant }] }));
     if (typeof window !== 'undefined') {

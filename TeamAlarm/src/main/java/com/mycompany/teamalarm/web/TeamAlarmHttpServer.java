@@ -10,19 +10,31 @@ import com.mycompany.teamalarm.dao.EventReminderDao;
 import com.mycompany.teamalarm.db.DatabaseManager;
 import com.mycompany.teamalarm.model.ReminderChannel;
 import com.mycompany.teamalarm.model.User;
+import com.mycompany.teamalarm.model.UserAvatar;
+import com.mycompany.teamalarm.model.UserPreferences;
 import com.mycompany.teamalarm.security.AuthRateLimiter;
 import com.mycompany.teamalarm.security.OriginValidator;
+import com.mycompany.teamalarm.service.AiAssistantService;
 import com.mycompany.teamalarm.service.AiEventService;
 import com.mycompany.teamalarm.service.AuthService;
+import com.mycompany.teamalarm.service.AvatarService;
+import com.mycompany.teamalarm.service.CalendarIcsService;
 import com.mycompany.teamalarm.service.ErrorCode;
+import com.mycompany.teamalarm.service.GroupInviteLinkService;
 import com.mycompany.teamalarm.service.ServiceException;
+import com.mycompany.teamalarm.service.UserPreferenceService;
+import com.mycompany.teamalarm.util.AvatarImageProcessor;
+import com.mycompany.teamalarm.util.IcsCodec;
 import com.mycompany.teamalarm.util.JsonUtil;
 import com.mycompany.teamalarm.ws.SessionRegistry;
 import com.mycompany.teamalarm.ws.WsMessageDispatcher;
 import com.mycompany.teamalarm.ws.protocol.WsResponse;
 import io.javalin.Javalin;
+import io.javalin.config.SizeUnit;
+import io.javalin.http.ContentTooLargeResponse;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
+import io.javalin.http.UploadedFile;
 import io.javalin.http.staticfiles.Location;
 import io.javalin.json.JsonMapper;
 import io.javalin.websocket.WsConfig;
@@ -70,7 +82,23 @@ public final class TeamAlarmHttpServer {
     private final AuthRateLimiter rateLimiter;
     private final OriginValidator originValidator;
     private final AiEventService aiEventService;
+    private final AvatarService avatarService;
+    private GroupInviteLinkService groupInviteLinkService;
+    private CalendarIcsService calendarIcsService;
+    private UserPreferenceService userPreferenceService;
+    private AiAssistantService aiAssistantService;
     private final ExecutorService wsWorkerExecutor;
+
+    public void setUpgradeServices(
+            GroupInviteLinkService groupInviteLinkService,
+            CalendarIcsService calendarIcsService,
+            UserPreferenceService userPreferenceService,
+            AiAssistantService aiAssistantService) {
+        this.groupInviteLinkService = groupInviteLinkService;
+        this.calendarIcsService = calendarIcsService;
+        this.userPreferenceService = userPreferenceService;
+        this.aiAssistantService = aiAssistantService;
+    }
     private final ConcurrentHashMap<String, JavalinWsConnection> wsConnections = new ConcurrentHashMap<>();
 
     private Javalin app;
@@ -96,6 +124,19 @@ public final class TeamAlarmHttpServer {
             AuthRateLimiter rateLimiter,
             OriginValidator originValidator,
             AiEventService aiEventService) {
+        this(config, db, authService, dispatcher, sessionRegistry, rateLimiter, originValidator, aiEventService, null);
+    }
+
+    public TeamAlarmHttpServer(
+            DatabaseConfig config,
+            DatabaseManager db,
+            AuthService authService,
+            WsMessageDispatcher dispatcher,
+            SessionRegistry sessionRegistry,
+            AuthRateLimiter rateLimiter,
+            OriginValidator originValidator,
+            AiEventService aiEventService,
+            AvatarService avatarService) {
         this.config = config;
         this.db = db;
         this.authService = authService;
@@ -106,6 +147,7 @@ public final class TeamAlarmHttpServer {
                 ? originValidator
                 : new OriginValidator(config.getAllowedOrigins(), config.isProduction());
         this.aiEventService = aiEventService;
+        this.avatarService = avatarService;
         this.wsWorkerExecutor = Executors.newVirtualThreadPerTaskExecutor();
     }
 
@@ -128,7 +170,10 @@ public final class TeamAlarmHttpServer {
         this.app = Javalin.create(cfg -> {
             cfg.jsonMapper(gsonMapper);
             cfg.showJavalinBanner = false;
-            cfg.http.maxRequestSize = 1_048_576L; // 1 MB
+            cfg.http.maxRequestSize = 1_048_576L; // 1 MB (JSON body)
+            cfg.jetty.multipartConfig.maxFileSize(5, SizeUnit.MB);
+            cfg.jetty.multipartConfig.maxTotalRequestSize(6, SizeUnit.MB);
+            cfg.jetty.multipartConfig.maxInMemoryFileSize(2, SizeUnit.MB);
             cfg.jetty.modifyWebSocketServletFactory(factory -> {
                 factory.setMaxTextMessageSize(config.getWsMaxMessageBytes());
                 factory.setIdleTimeout(Duration.ofSeconds(Math.max(60, config.getWsHeartbeatSeconds() * 3L)));
@@ -163,7 +208,7 @@ public final class TeamAlarmHttpServer {
                     "default-src 'self'; "
                             + "script-src 'self'; "
                             + "style-src 'self' 'unsafe-inline'; "
-                            + "img-src 'self' data: https:; "
+                            + "img-src 'self' data: blob: https:; "
                             + "font-src 'self' data:; "
                             + "connect-src 'self' ws: wss:; "
                             + "object-src 'none'; "
@@ -188,6 +233,25 @@ public final class TeamAlarmHttpServer {
             ctx.status(HttpStatus.BAD_REQUEST);
             ctx.json(errorBody(ErrorCode.VALIDATION_ERROR, "Nội dung JSON không hợp lệ", null));
         });
+        app.exception(ContentTooLargeResponse.class, (ex, ctx) -> {
+            ctx.status(HttpStatus.CONTENT_TOO_LARGE);
+            ctx.json(errorBody(ErrorCode.VALIDATION_ERROR, "Kích thước tệp vượt quá giới hạn cho phép (tối đa 5 MB)", null));
+        });
+        app.exception(IllegalStateException.class, (ex, ctx) -> {
+            if (ctx.path().equals("/api/users/me/avatar")) {
+                ctx.status(HttpStatus.BAD_REQUEST);
+                ctx.json(errorBody(ErrorCode.VALIDATION_ERROR, "Ảnh đại diện không hợp lệ hoặc vượt quá giới hạn 5 MB", null));
+                return;
+            }
+            if (ctx.path().equals("/api/calendar/import/preview")) {
+                ctx.status(HttpStatus.BAD_REQUEST);
+                ctx.json(errorBody(ErrorCode.VALIDATION_ERROR, "Tệp .ics không hợp lệ hoặc vượt quá giới hạn 2 MB", null));
+                return;
+            }
+            LOG.error("Lỗi HTTP IllegalStateException tại {} {}", ctx.method(), ctx.path(), ex);
+            ctx.status(HttpStatus.INTERNAL_SERVER_ERROR);
+            ctx.json(errorBody(ErrorCode.INTERNAL_ERROR, "Lỗi nội bộ máy chủ", null));
+        });
         app.exception(Exception.class, (ex, ctx) -> {
             LOG.error("Lỗi HTTP không mong muốn tại {} {}", ctx.method(), ctx.path(), ex);
             ctx.status(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -201,8 +265,28 @@ public final class TeamAlarmHttpServer {
         app.post("/api/auth/login", this::handleLogin);
         app.get("/api/auth/me", this::handleMe);
         app.post("/api/auth/change-password", this::handleChangePassword);
+        app.post("/api/auth/forgot-password", this::handleForgotPassword);
+        app.post("/api/auth/reset-password", this::handleResetPassword);
         app.post("/api/auth/logout", this::handleLogout);
+        app.post("/api/users/me/avatar", this::handleUploadAvatar);
+        app.delete("/api/users/me/avatar", this::handleDeleteAvatar);
+        app.get("/api/users/{id}/avatar", this::handleGetAvatar);
+        app.get("/api/users/me/preferences", this::handleGetPreferences);
+        app.put("/api/users/me/preferences", this::handleUpdatePreferences);
+        app.get("/api/invite-links/{code}", this::handlePreviewInviteLink);
+        app.post("/api/invite-links/{code}/join", this::handleJoinByInviteLink);
+        app.get("/api/calendar/export.ics", this::handleExportIcs);
+        app.post("/api/calendar/import/preview", this::handlePreviewIcsImport);
+        app.post("/api/calendar/import/commit", this::handleCommitIcsImport);
+        app.get("/api/calendar/feed/{token}", this::handleGetCalendarFeed);
+        app.get("/api/calendar/feed-settings", this::handleGetFeedSettings);
+        app.post("/api/calendar/feed-settings/rotate", this::handleRotateFeedToken);
+        app.put("/api/calendar/feed-settings", this::handleUpdateFeedSettings);
+        app.delete("/api/calendar/feed-settings", this::handleRevokeFeed);
         app.post("/api/ai/parse-event", this::handleAiParseEvent);
+        app.post("/api/ai/briefing", this::handleAiBriefing);
+        app.post("/api/ai/suggest-checklist", this::handleAiSuggestChecklist);
+        app.post("/api/ai/extract-action-items", this::handleAiExtractActionItems);
 
         // Đăng ký WebSocket /ws
         app.ws("/ws", this::configureWebSocket);
@@ -269,6 +353,8 @@ public final class TeamAlarmHttpServer {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("appEnv", config.getAppEnv());
         data.put("mailEnabled", config.isMailEnabled());
+        data.put("passwordResetEnabled", authService.isPasswordResetEnabled());
+        data.put("avatarMaxSizeBytes", AvatarImageProcessor.MAX_UPLOAD_BYTES);
         data.put("aiEnabled", config.isAiEnabled() && aiEventService != null && aiEventService.isAiEnabled());
         data.put("version", APP_VERSION);
         ctx.json(data);
@@ -347,6 +433,383 @@ public final class TeamAlarmHttpServer {
     private void handleLogout(Context ctx) {
         clearSessionCookie(ctx);
         ctx.json(okBody(Map.of("loggedOut", true)));
+    }
+
+    private void handleForgotPassword(Context ctx) {
+        JsonObject p = parseJsonObject(ctx.body());
+        String identifier = getString(p, "usernameOrEmail");
+        if (identifier == null) {
+            identifier = getString(p, "email");
+        }
+        rateLimiter.checkForgotPassword(resolveClientIp(ctx), identifier);
+        AuthService.ForgotPasswordResult result = authService.requestPasswordReset(identifier);
+        ctx.json(okBody(Map.of(
+                "message", result.message(),
+                "cooldownSeconds", result.cooldownSeconds(),
+                "otpTtlMinutes", result.otpTtlMinutes()
+        )));
+    }
+
+    private void handleResetPassword(Context ctx) {
+        JsonObject p = parseJsonObject(ctx.body());
+        String identifier = getString(p, "usernameOrEmail");
+        if (identifier == null) {
+            identifier = getString(p, "email");
+        }
+        rateLimiter.checkResetPassword(resolveClientIp(ctx), identifier);
+        long userId = authService.resetPasswordWithOtp(
+                identifier,
+                getString(p, "otp"),
+                getString(p, "newPassword")
+        );
+        boolean wentOffline = sessionRegistry.forceLogoutUser(
+                userId,
+                "PASSWORD_RESET",
+                "Mật khẩu tài khoản vừa được đặt lại. Vui lòng đăng nhập lại."
+        );
+        if (wentOffline) {
+            dispatcher.broadcastPresenceChange(userId, false);
+        }
+        clearSessionCookie(ctx);
+        ctx.json(okBody(Map.of("reset", true)));
+    }
+
+    private void handleUploadAvatar(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (avatarService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ ảnh đại diện chưa được khởi tạo");
+        }
+        UploadedFile file = ctx.uploadedFile("file");
+        if (file == null) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Vui lòng chọn tệp ảnh đại diện");
+        }
+        if (file.size() > AvatarImageProcessor.MAX_UPLOAD_BYTES) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Ảnh đại diện vượt quá giới hạn tối đa 5 MB");
+        }
+        byte[] rawBytes;
+        try (InputStream in = file.content()) {
+            rawBytes = in.readAllBytes();
+        } catch (IOException e) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Không thể đọc tệp ảnh tải lên", e);
+        }
+        User updated = avatarService.uploadAvatar(currentUser.getId(), rawBytes);
+        ctx.json(okBody(Map.of("user", updated)));
+    }
+
+    private void handleDeleteAvatar(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (avatarService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ ảnh đại diện chưa được khởi tạo");
+        }
+        User updated = avatarService.deleteAvatar(currentUser.getId());
+        ctx.json(okBody(Map.of("user", updated)));
+    }
+
+    private void handleGetAvatar(Context ctx) {
+        requireAuthenticatedUser(ctx);
+        if (avatarService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ ảnh đại diện chưa được khởi tạo");
+        }
+        long userId;
+        try {
+            userId = Long.parseLong(ctx.pathParam("id"));
+            if (userId <= 0) {
+                throw new NumberFormatException("id must be positive");
+            }
+        } catch (NumberFormatException e) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Mã người dùng không hợp lệ");
+        }
+
+        UserAvatar avatar = avatarService.getAvatar(userId)
+                .orElseThrow(() -> new ServiceException(ErrorCode.NOT_FOUND, "Người dùng chưa có ảnh đại diện"));
+
+        String quotedEtag = "\"" + avatar.getEtag() + "\"";
+        String ifNoneMatch = ctx.header("If-None-Match");
+        if (ifNoneMatch != null && !ifNoneMatch.isBlank()) {
+            String trimmed = ifNoneMatch.trim();
+            if (trimmed.equals(quotedEtag) || trimmed.equals(avatar.getEtag()) || trimmed.equals("*")) {
+                ctx.header("ETag", quotedEtag);
+                ctx.header("Cache-Control", "private, max-age=86400");
+                ctx.status(HttpStatus.NOT_MODIFIED);
+                return;
+            }
+        }
+
+        ctx.status(HttpStatus.OK);
+        ctx.contentType(avatar.getContentType());
+        ctx.header("ETag", quotedEtag);
+        ctx.header("Cache-Control", "private, max-age=86400");
+        ctx.header("X-Content-Type-Options", "nosniff");
+        ctx.result(avatar.getImageData());
+    }
+
+    private User requireAuthenticatedUser(Context ctx) {
+        String token = ctx.cookie(SESSION_COOKIE_NAME);
+        if (token == null || token.isBlank()) {
+            throw new ServiceException(ErrorCode.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        try {
+            return authService.authenticateToken(token);
+        } catch (ServiceException ex) {
+            clearSessionCookie(ctx);
+            throw ex;
+        }
+    }
+
+    private void handleGetPreferences(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (userPreferenceService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ cài đặt cá nhân chưa sẵn sàng");
+        }
+        ctx.json(okBody(Map.of("preferences", userPreferenceService.getPreferences(currentUser.getId()))));
+    }
+
+    private void handleUpdatePreferences(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (userPreferenceService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ cài đặt cá nhân chưa sẵn sàng");
+        }
+        JsonObject p = parseJsonObject(ctx.body());
+        UserPreferences cur = userPreferenceService.getPreferences(currentUser.getId());
+        UserPreferences input = new UserPreferences();
+        input.setAlarmSound(getString(p, "alarmSound") != null ? getString(p, "alarmSound") : cur.getAlarmSound());
+        input.setAlarmVolume(getOptionalInt(p, "alarmVolume", cur.getAlarmVolume()));
+        input.setAlarmRepeat(getOptionalBool(p, "alarmRepeat", cur.isAlarmRepeat()));
+        input.setDndEnabled(getOptionalBool(p, "dndEnabled", cur.isDndEnabled()));
+        input.setDndStartTime(getString(p, "dndStartTime") != null ? getString(p, "dndStartTime") : cur.getDndStartTime());
+        input.setDndEndTime(getString(p, "dndEndTime") != null ? getString(p, "dndEndTime") : cur.getDndEndTime());
+        input.setDndTimezone(getString(p, "dndTimezone") != null ? getString(p, "dndTimezone") : cur.getDndTimezone());
+        input.setDndAllowUrgentPing(getOptionalBool(p, "dndAllowUrgentPing", cur.isDndAllowUrgentPing()));
+        input.setNotifyGroupInvite(getOptionalBool(p, "notifyGroupInvite", cur.isNotifyGroupInvite()));
+        input.setNotifyPoll(getOptionalBool(p, "notifyPoll", cur.isNotifyPoll()));
+        input.setNotifyTask(getOptionalBool(p, "notifyTask", cur.isNotifyTask()));
+        input.setNotifyEventAlarm(getOptionalBool(p, "notifyEventAlarm", cur.isNotifyEventAlarm()));
+        UserPreferences saved = userPreferenceService.updatePreferences(currentUser.getId(), input);
+        ctx.json(okBody(Map.of("preferences", saved)));
+    }
+
+    private void handlePreviewInviteLink(Context ctx) {
+        rateLimiter.checkInviteLinkLookup(resolveClientIp(ctx));
+        if (groupInviteLinkService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ link mời chưa sẵn sàng");
+        }
+        ctx.json(okBody(groupInviteLinkService.previewInviteLink(ctx.pathParam("code"))));
+    }
+
+    private void handleJoinByInviteLink(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (groupInviteLinkService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ link mời chưa sẵn sàng");
+        }
+        GroupInviteLinkService.JoinResult result = groupInviteLinkService.joinByCode(
+                currentUser.getId(), ctx.pathParam("code"));
+        ctx.json(okBody(result));
+    }
+
+    private void handleExportIcs(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ xuất lịch .ics chưa sẵn sàng");
+        }
+        String scope = ctx.queryParam("scope");
+        Long groupId = parseOptionalQueryLong(ctx.queryParam("groupId"));
+        Long eventId = parseOptionalQueryLong(ctx.queryParam("eventId"));
+        OffsetDateTime from = parseOptionalQueryDateTime(ctx.queryParam("from"));
+        OffsetDateTime to = parseOptionalQueryDateTime(ctx.queryParam("to"));
+        CalendarIcsService.ExportResult result = calendarIcsService.exportEvents(
+                currentUser.getId(), scope, groupId, eventId, from, to);
+        ctx.status(HttpStatus.OK);
+        ctx.contentType("text/calendar; charset=utf-8");
+        ctx.header("Content-Disposition", "attachment; filename=\"" + result.filename() + "\"");
+        ctx.header("X-Content-Type-Options", "nosniff");
+        ctx.result(result.icsContent());
+    }
+
+    private void handleGetCalendarFeed(Context ctx) {
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ lịch feed chưa sẵn sàng");
+        }
+        String ics = calendarIcsService.exportByFeedToken(ctx.pathParam("token"));
+        ctx.status(HttpStatus.OK);
+        ctx.contentType("text/calendar; charset=utf-8");
+        ctx.header("Cache-Control", "private, max-age=300");
+        ctx.header("X-Content-Type-Options", "nosniff");
+        ctx.result(ics);
+    }
+
+    private void handleGetFeedSettings(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ lịch feed chưa sẵn sàng");
+        }
+        ctx.json(okBody(calendarIcsService.getFeedSettings(currentUser.getId())));
+    }
+
+    private void handleRotateFeedToken(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ lịch feed chưa sẵn sàng");
+        }
+        JsonObject p = parseJsonObject(ctx.body());
+        Boolean incPersonal = p.has("includePersonal") && !p.get("includePersonal").isJsonNull()
+                ? p.get("includePersonal").getAsBoolean() : null;
+        Boolean incGroups = p.has("includeGroups") && !p.get("includeGroups").isJsonNull()
+                ? p.get("includeGroups").getAsBoolean() : null;
+        ctx.json(okBody(calendarIcsService.rotateFeedToken(currentUser.getId(), incPersonal, incGroups)));
+    }
+
+    private void handleUpdateFeedSettings(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ lịch feed chưa sẵn sàng");
+        }
+        JsonObject p = parseJsonObject(ctx.body());
+        CalendarIcsService.FeedSettingsResponse cur = calendarIcsService.getFeedSettings(currentUser.getId());
+        boolean enabled = getOptionalBool(p, "enabled", cur.enabled());
+        boolean incPersonal = getOptionalBool(p, "includePersonal", cur.includePersonal());
+        boolean incGroups = getOptionalBool(p, "includeGroups", cur.includeGroups());
+        ctx.json(okBody(calendarIcsService.updateFeedSettings(currentUser.getId(), enabled, incPersonal, incGroups)));
+    }
+
+    private void handleRevokeFeed(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ lịch feed chưa sẵn sàng");
+        }
+        calendarIcsService.revokeFeed(currentUser.getId());
+        ctx.json(okBody(Map.of("revoked", true)));
+    }
+
+    private void handlePreviewIcsImport(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ nhập lịch .ics chưa sẵn sàng");
+        }
+        UploadedFile file = ctx.uploadedFile("file");
+        if (file == null) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Vui lòng chọn tệp lịch .ics");
+        }
+        if (file.size() > IcsCodec.MAX_ICS_BYTES) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Tệp .ics vượt quá giới hạn tối đa 2 MB");
+        }
+        byte[] bytes;
+        try (InputStream in = file.content()) {
+            bytes = in.readAllBytes();
+        } catch (IOException e) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Không thể đọc tệp .ics", e);
+        }
+        Long targetGroupId = parseOptionalQueryLong(ctx.formParam("targetGroupId"));
+        String timezone = ctx.formParam("timezone");
+        ctx.json(okBody(calendarIcsService.previewImport(currentUser.getId(), bytes, targetGroupId, timezone)));
+    }
+
+    private void handleCommitIcsImport(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (calendarIcsService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ nhập lịch .ics chưa sẵn sàng");
+        }
+        JsonObject p = parseJsonObject(ctx.body());
+        Long targetGroupId = getOptionalLong(p, "targetGroupId");
+        List<CalendarIcsService.ImportCommitItem> items = new ArrayList<>();
+        if (p.has("items") && p.get("items").isJsonArray()) {
+            for (JsonElement el : p.getAsJsonArray("items")) {
+                if (el == null || !el.isJsonObject()) continue;
+                JsonObject o = el.getAsJsonObject();
+                List<Integer> rems = new ArrayList<>();
+                if (o.has("reminders") && o.get("reminders").isJsonArray()) {
+                    for (JsonElement r : o.getAsJsonArray("reminders")) {
+                        if (r != null && !r.isJsonNull()) {
+                            rems.add(r.getAsInt());
+                        }
+                    }
+                }
+                items.add(new CalendarIcsService.ImportCommitItem(
+                        getString(o, "title"),
+                        getRawString(o, "description"),
+                        getRawString(o, "location"),
+                        getString(o, "startTime"),
+                        getString(o, "endTime"),
+                        getString(o, "recurrenceRule"),
+                        rems,
+                        getRawString(o, "meetingUrl")));
+            }
+        }
+        ctx.json(okBody(calendarIcsService.commitImport(currentUser.getId(), targetGroupId, items)));
+    }
+
+    private void handleAiBriefing(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (aiAssistantService == null) {
+            throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ tóm tắt lịch chưa sẵn sàng");
+        }
+        JsonObject p = parseJsonObject(ctx.body());
+        ctx.json(okBody(aiAssistantService.generateBriefing(
+                currentUser.getId(),
+                getString(p, "range"),
+                getString(p, "timezone"))));
+    }
+
+    private void handleAiSuggestChecklist(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (aiAssistantService == null) {
+            throw new ServiceException(ErrorCode.AI_UNAVAILABLE, "Tính năng AI chưa được bật trên máy chủ.");
+        }
+        JsonObject p = parseJsonObject(ctx.body());
+        List<String> existing = new ArrayList<>();
+        if (p.has("existingItems") && p.get("existingItems").isJsonArray()) {
+            for (JsonElement el : p.getAsJsonArray("existingItems")) {
+                if (el != null && !el.isJsonNull()) {
+                    existing.add(el.getAsString());
+                }
+            }
+        }
+        List<String> items = aiAssistantService.suggestTaskChecklist(
+                currentUser.getId(),
+                getString(p, "title"),
+                getRawString(p, "description"),
+                existing);
+        ctx.json(okBody(Map.of("items", items)));
+    }
+
+    private void handleAiExtractActionItems(Context ctx) {
+        User currentUser = requireAuthenticatedUser(ctx);
+        if (aiAssistantService == null) {
+            throw new ServiceException(ErrorCode.AI_UNAVAILABLE, "Tính năng AI chưa được bật trên máy chủ.");
+        }
+        JsonObject p = parseJsonObject(ctx.body());
+        ctx.json(okBody(aiAssistantService.extractActionItems(
+                currentUser.getId(),
+                getOptionalLong(p, "eventId"),
+                getRawString(p, "notes"),
+                getString(p, "timezone"))));
+    }
+
+    private static Long parseOptionalQueryLong(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Tham số số không hợp lệ: " + raw);
+        }
+    }
+
+    private static OffsetDateTime parseOptionalQueryDateTime(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return OffsetDateTime.parse(raw.trim());
+        } catch (RuntimeException e) {
+            throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Tham số thời gian không hợp lệ: " + raw);
+        }
+    }
+
+    private static int getOptionalInt(JsonObject obj, String key, int fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return fallback;
+        return obj.get(key).getAsInt();
+    }
+
+    private static boolean getOptionalBool(JsonObject obj, String key, boolean fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return fallback;
+        return obj.get(key).getAsBoolean();
     }
 
     private void handleAiParseEvent(Context ctx) {
@@ -436,7 +899,8 @@ public final class TeamAlarmHttpServer {
                 getString(d, "color"),
                 getString(d, "startTime"),
                 getString(d, "endTime"),
-                reminders
+                reminders,
+                getRawString(d, "meetingUrl")
         );
     }
 
@@ -646,7 +1110,7 @@ public final class TeamAlarmHttpServer {
             case VALIDATION_ERROR -> HttpStatus.BAD_REQUEST;
             case DUPLICATE_CONFLICT, VERSION_CONFLICT -> HttpStatus.CONFLICT;
             case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
-            case AI_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case AI_UNAVAILABLE, SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }

@@ -53,7 +53,7 @@ export function GlobalSearch({ onSelectEvent }: GlobalSearchProps) {
   }, [query]);
 
   return (
-    <div ref={wrapRef} className="relative w-full max-w-xs">
+    <div ref={wrapRef} className="relative min-w-[130px] flex-1 max-w-[210px] 2xl:max-w-[280px]">
       <div className="relative flex items-center">
         <Search className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted" />
         <input
@@ -84,7 +84,7 @@ export function GlobalSearch({ onSelectEvent }: GlobalSearchProps) {
       </div>
 
       {open && query.trim().length > 0 && (
-        <div className="absolute left-0 right-0 top-11 z-50 max-h-80 overflow-y-auto rounded-xl border border-border bg-surface p-1.5 shadow-xl shadow-slate-900/10 dark:shadow-black/40">
+        <div className="absolute left-0 right-0 top-11 z-50 max-h-80 min-w-[260px] overflow-y-auto rounded-xl border border-border bg-surface p-1.5 shadow-xl shadow-slate-900/10 dark:shadow-black/40">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted">
               <Loader2 className="h-4 w-4 animate-spin" />

@@ -263,6 +263,7 @@ public class EventReminderDao {
                        e.title               AS event_title,
                        e.description         AS event_description,
                        e.location            AS event_location,
+                       e.meeting_url         AS event_meeting_url,
                        e.start_time          AS event_start_time,
                        e.end_time            AS event_end_time,
                        e.group_id            AS group_id,
@@ -284,6 +285,7 @@ public class EventReminderDao {
                     r.setEventTitle(rs.getString("event_title"));
                     r.setEventDescription(rs.getString("event_description"));
                     r.setEventLocation(rs.getString("event_location"));
+                    r.setEventMeetingUrl(rs.getString("event_meeting_url"));
                     OffsetDateTime seriesStart = JdbcUtil.getOffsetDateTime(rs, "event_start_time");
                     OffsetDateTime seriesEnd = JdbcUtil.getOffsetDateTime(rs, "event_end_time");
                     String recurrenceRule = rs.getString("recurrence_rule");

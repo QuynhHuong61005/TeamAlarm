@@ -9,10 +9,12 @@ import {
   Loader2,
   Lock,
   Send,
+  Timer,
   Users,
 } from 'lucide-react';
 import type { TaskItem, TaskStatus } from '../../types/api';
 import { useAppStore } from '../../store/useAppStore';
+import { useFocusStore } from '../../store/useFocusStore';
 import {
   TASK_PRIORITY_CLASSES,
   TASK_PRIORITY_LABELS,
@@ -23,7 +25,8 @@ import {
   isTaskOverdue,
   remainingTaskPingSeconds,
 } from '../../lib/taskUtils';
-import { formatDateTimeVN, getInitials } from '../../lib/dateUtils';
+import { formatDateTimeVN } from '../../lib/dateUtils';
+import { UserAvatar } from '../common/UserAvatar';
 
 interface TaskCardProps {
   task: TaskItem;
@@ -81,10 +84,10 @@ export function TaskCard({
       draggable={draggable && canUpdateTaskStatus(task, user, groups)}
       onDragStart={() => onDragStart?.(task)}
       onDragEnd={() => onDragEnd?.()}
-      className={`group rounded-xl border bg-surface p-3 shadow-xs transition hover:border-primary/40 hover:shadow-sm ${
+      className={`ta-card-elevated group rounded-2xl p-3 transition duration-150 hover:-translate-y-0.5 hover:border-primary/40 ${
         overdue
           ? 'border-rose-500/45 bg-rose-500/[0.03]'
-          : 'border-border'
+          : ''
       } ${isCancelled ? 'opacity-60' : ''} ${
         draggable && canUpdateTaskStatus(task, user, groups) ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
@@ -200,9 +203,12 @@ export function TaskCard({
         <div className="flex items-center gap-1.5 text-[11px]">
           {task.assigneeId ? (
             <span className="inline-flex items-center gap-1.5 text-fg">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/15 text-[9px] font-bold text-primary">
-                {getInitials(task.assigneeFullName || task.assigneeUsername)}
-              </span>
+              <UserAvatar
+                userId={task.assigneeId}
+                avatarUrl={task.assigneeAvatarUrl}
+                name={task.assigneeFullName || task.assigneeUsername}
+                size="xs"
+              />
               <span className="max-w-[120px] truncate">{task.assigneeFullName || task.assigneeUsername}</span>
             </span>
           ) : (
@@ -213,6 +219,25 @@ export function TaskCard({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {!isDone && !isCancelled && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                useFocusStore.getState().startFocus({
+                  durationMinutes: 25,
+                  title: task.title,
+                  linkedTaskId: task.id,
+                });
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg px-2 py-1 text-[11px] font-medium text-muted transition hover:border-primary/40 hover:text-primary"
+              title="Bắt đầu Focus 25 phút cho công việc này"
+              aria-label="Bắt đầu tập trung"
+            >
+              <Timer className="h-3 w-3" />
+              {compact ? '' : 'Focus'}
+            </button>
+          )}
           {allowClaim && (
             <button
               type="button"

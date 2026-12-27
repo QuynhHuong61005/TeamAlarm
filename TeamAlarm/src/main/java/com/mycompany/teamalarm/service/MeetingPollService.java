@@ -54,7 +54,19 @@ public class MeetingPollService {
             String color,
             int durationMinutes,
             OffsetDateTime deadlineAt,
-            List<TimeSlotInput> options) {
+            List<TimeSlotInput> options,
+            String meetingUrl) {
+        public CreatePollRequest(
+                Long groupId,
+                String title,
+                String description,
+                String location,
+                String color,
+                int durationMinutes,
+                OffsetDateTime deadlineAt,
+                List<TimeSlotInput> options) {
+            this(groupId, title, description, location, color, durationMinutes, deadlineAt, options, null);
+        }
     }
 
     public record VoteEntry(Long optionId, PollVoteValue voteValue) {
@@ -67,7 +79,18 @@ public class MeetingPollService {
             String description,
             String location,
             String color,
-            List<EventReminderDao.ReminderSlot> reminders) {
+            List<EventReminderDao.ReminderSlot> reminders,
+            String meetingUrl) {
+        public FinalizePollRequest(
+                Long pollId,
+                Long optionId,
+                String title,
+                String description,
+                String location,
+                String color,
+                List<EventReminderDao.ReminderSlot> reminders) {
+            this(pollId, optionId, title, description, location, color, reminders, null);
+        }
     }
 
     public record PollListResult(List<MeetingPoll> polls, int unvotedOpenCount) {
@@ -160,6 +183,7 @@ public class MeetingPollService {
         if (cleanLocation != null && cleanLocation.length() > 150) {
             throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Địa điểm không được vượt quá 150 ký tự");
         }
+        String cleanMeetingUrl = com.mycompany.teamalarm.util.MeetingUrlValidator.normalizeAndValidate(req.meetingUrl());
         if (req.durationMinutes() < 15 || req.durationMinutes() > 1440) {
             throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Thời lượng cuộc họp phải từ 15 đến 1440 phút");
         }
@@ -202,6 +226,7 @@ public class MeetingPollService {
                 poll.setTitle(cleanTitle);
                 poll.setDescription(trimToNull(req.description()));
                 poll.setLocation(cleanLocation);
+                poll.setMeetingUrl(cleanMeetingUrl);
                 poll.setColor(trimToNull(req.color()) != null ? req.color().trim() : "#2563EB");
                 poll.setDurationMinutes(req.durationMinutes());
                 poll.setDeadlineAt(req.deadlineAt());
@@ -381,6 +406,8 @@ public class MeetingPollService {
                 String title = trimToNull(req.title()) != null ? req.title().trim() : locked.getTitle();
                 String description = req.description() != null ? trimToNull(req.description()) : locked.getDescription();
                 String location = req.location() != null ? trimToNull(req.location()) : locked.getLocation();
+                String meetingUrl = com.mycompany.teamalarm.util.MeetingUrlValidator.resolveUpdatedUrl(
+                        req.meetingUrl(), locked.getMeetingUrl());
                 if (title != null && title.length() > 150) {
                     throw new ServiceException(ErrorCode.VALIDATION_ERROR, "Tiêu đề sự kiện không được vượt quá 150 ký tự");
                 }
@@ -395,6 +422,7 @@ public class MeetingPollService {
                 event.setTitle(title);
                 event.setDescription(description);
                 event.setLocation(location);
+                event.setMeetingUrl(meetingUrl);
                 event.setColor(color != null ? color : "#2563EB");
                 event.setStartTime(chosen.getStartTime());
                 event.setEndTime(chosen.getEndTime());

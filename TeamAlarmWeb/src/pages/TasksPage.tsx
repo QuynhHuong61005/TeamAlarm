@@ -12,6 +12,7 @@ import {
   getLocalTodayBounds,
 } from '../lib/taskUtils';
 import { toIsoWithLocalOffset } from '../lib/dateUtils';
+import { PageTransition } from '../components/motion/MotionPrimitives';
 import { TaskCard } from '../components/tasks/TaskCard';
 import { TimeblockTaskModal } from '../components/tasks/TimeblockTaskModal';
 
@@ -138,10 +139,10 @@ export function TasksPage({ onCreateTask, onOpenTask }: TasksPageProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       {/* Header & Controls */}
-      <div className="shrink-0 space-y-3 border-b border-border bg-surface px-4 py-3.5 sm:px-6">
+      <PageTransition className="shrink-0 space-y-3 border-b border-border bg-surface/90 px-4 py-3.5 backdrop-blur-sm sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-bold text-fg">Công việc &amp; Checklist</h1>
+            <h1 className="text-lg font-bold tracking-tight text-fg">Công việc &amp; Checklist</h1>
             <p className="text-xs text-muted">
               Quản lý đầu việc cá nhân, nhóm, Action Items sau họp và nhắc hạn tự động.
             </p>
@@ -151,7 +152,7 @@ export function TasksPage({ onCreateTask, onOpenTask }: TasksPageProps) {
             onClick={() =>
               onCreateTask(groupFilter && groupFilter !== 'PERSONAL' ? Number(groupFilter) : null)
             }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-primary-hover"
+            className="ta-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold"
           >
             <Plus className="h-4 w-4" /> Tạo công việc
           </button>
@@ -257,7 +258,7 @@ export function TasksPage({ onCreateTask, onOpenTask }: TasksPageProps) {
             </div>
           </div>
         </div>
-      </div>
+      </PageTransition>
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">

@@ -128,7 +128,23 @@ public class EventService {
             OffsetDateTime endTime,
             List<EventReminderDao.ReminderSlot> reminders,
             String recurrenceRule,
-            String recurrenceTimezone) {
+            String recurrenceTimezone,
+            String meetingUrl) {
+        public CreateEventRequest(
+                Long groupId,
+                String title,
+                String description,
+                String location,
+                String color,
+                OffsetDateTime startTime,
+                OffsetDateTime endTime,
+                List<EventReminderDao.ReminderSlot> reminders,
+                String recurrenceRule,
+                String recurrenceTimezone) {
+            this(groupId, title, description, location, color, startTime, endTime, reminders,
+                    recurrenceRule, recurrenceTimezone, null);
+        }
+
         public CreateEventRequest(
                 Long groupId,
                 String title,
@@ -138,7 +154,7 @@ public class EventService {
                 OffsetDateTime startTime,
                 OffsetDateTime endTime,
                 List<EventReminderDao.ReminderSlot> reminders) {
-            this(groupId, title, description, location, color, startTime, endTime, reminders, null, null);
+            this(groupId, title, description, location, color, startTime, endTime, reminders, null, null, null);
         }
     }
 
@@ -156,7 +172,27 @@ public class EventService {
             String recurrenceRule,
             String recurrenceTimezone,
             RecurrenceEditScope editScope,
-            OffsetDateTime occurrenceStart) {
+            OffsetDateTime occurrenceStart,
+            String meetingUrl) {
+        public UpdateEventRequest(
+                Long id,
+                long expectedVersion,
+                String title,
+                String description,
+                String location,
+                String color,
+                OffsetDateTime startTime,
+                OffsetDateTime endTime,
+                EventStatus status,
+                List<EventReminderDao.ReminderSlot> reminders,
+                String recurrenceRule,
+                String recurrenceTimezone,
+                RecurrenceEditScope editScope,
+                OffsetDateTime occurrenceStart) {
+            this(id, expectedVersion, title, description, location, color, startTime, endTime, status, reminders,
+                    recurrenceRule, recurrenceTimezone, editScope, occurrenceStart, null);
+        }
+
         public UpdateEventRequest(
                 Long id,
                 long expectedVersion,
@@ -169,7 +205,7 @@ public class EventService {
                 EventStatus status,
                 List<EventReminderDao.ReminderSlot> reminders) {
             this(id, expectedVersion, title, description, location, color, startTime, endTime, status, reminders,
-                    null, null, null, null);
+                    null, null, null, null, null);
         }
     }
 
@@ -204,6 +240,7 @@ public class EventService {
                 event.setTitle(req.title().trim());
                 event.setDescription(trimToNull(req.description()));
                 event.setLocation(trimToNull(req.location()));
+                event.setMeetingUrl(com.mycompany.teamalarm.util.MeetingUrlValidator.normalizeAndValidate(req.meetingUrl()));
                 event.setColor(trimToNull(req.color()) != null ? req.color().trim() : "#3B82F6");
                 event.setStartTime(req.startTime());
                 event.setEndTime(req.endTime());
@@ -877,6 +914,8 @@ public class EventService {
         toUpdate.setTitle(req.title().trim());
         toUpdate.setDescription(trimToNull(req.description()));
         toUpdate.setLocation(trimToNull(req.location()));
+        toUpdate.setMeetingUrl(com.mycompany.teamalarm.util.MeetingUrlValidator.resolveUpdatedUrl(
+                req.meetingUrl(), existing.getMeetingUrl()));
         toUpdate.setColor(trimToNull(req.color()) != null ? req.color().trim() : existing.getColor());
         toUpdate.setStartTime(req.startTime());
         toUpdate.setEndTime(req.endTime());
@@ -944,6 +983,8 @@ public class EventService {
         toUpdate.setTitle(req.title().trim());
         toUpdate.setDescription(trimToNull(req.description()));
         toUpdate.setLocation(trimToNull(req.location()));
+        toUpdate.setMeetingUrl(com.mycompany.teamalarm.util.MeetingUrlValidator.resolveUpdatedUrl(
+                req.meetingUrl(), master.getMeetingUrl()));
         toUpdate.setColor(trimToNull(req.color()) != null ? req.color().trim() : master.getColor());
         toUpdate.setStartTime(newStart);
         toUpdate.setEndTime(newEnd);
@@ -989,6 +1030,8 @@ public class EventService {
             exc.setTitle(req.title().trim());
             exc.setDescription(trimToNull(req.description()));
             exc.setLocation(trimToNull(req.location()));
+            exc.setMeetingUrl(com.mycompany.teamalarm.util.MeetingUrlValidator.resolveUpdatedUrl(
+                    req.meetingUrl(), master.getMeetingUrl()));
             exc.setColor(trimToNull(req.color()) != null ? req.color().trim() : master.getColor());
             exc.setStartTime(req.startTime());
             exc.setEndTime(req.endTime());
@@ -1057,6 +1100,8 @@ public class EventService {
         nextMaster.setTitle(req.title().trim());
         nextMaster.setDescription(trimToNull(req.description()));
         nextMaster.setLocation(trimToNull(req.location()));
+        nextMaster.setMeetingUrl(com.mycompany.teamalarm.util.MeetingUrlValidator.resolveUpdatedUrl(
+                req.meetingUrl(), master.getMeetingUrl()));
         nextMaster.setColor(trimToNull(req.color()) != null ? req.color().trim() : master.getColor());
         nextMaster.setStartTime(req.startTime());
         nextMaster.setEndTime(req.endTime());
@@ -1105,6 +1150,7 @@ public class EventService {
             tombstone.setTitle(master.getTitle());
             tombstone.setDescription(master.getDescription());
             tombstone.setLocation(master.getLocation());
+            tombstone.setMeetingUrl(master.getMeetingUrl());
             tombstone.setColor(master.getColor());
             tombstone.setStartTime(occurrenceStart);
             tombstone.setEndTime(occurrenceStart.plus(dur));

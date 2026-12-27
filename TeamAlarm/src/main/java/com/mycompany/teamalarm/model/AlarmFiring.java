@@ -21,6 +21,7 @@ public class AlarmFiring {
     private String eventTitle;
     private String eventDescription;
     private String eventLocation;
+    private String eventMeetingUrl;
     private Long groupId;
     private String groupName;
     private Long eventCreatedBy;
@@ -114,6 +115,14 @@ public class AlarmFiring {
 
     public void setEventLocation(String eventLocation) {
         this.eventLocation = eventLocation;
+    }
+
+    public String getEventMeetingUrl() {
+        return eventMeetingUrl;
+    }
+
+    public void setEventMeetingUrl(String eventMeetingUrl) {
+        this.eventMeetingUrl = eventMeetingUrl;
     }
 
     public Long getGroupId() {

@@ -45,19 +45,82 @@ BEGIN
             (v_group_id, v_carol_id, 'EDITOR'),
             (v_group_id, v_dave_id,  'VIEWER');
 
-        -- Lịch nhóm mẫu
-        INSERT INTO events (group_id, created_by, title, description, location, color, start_time, end_time)
+        -- Lịch nhóm mẫu (gắn sẵn meeting_url 1-click để demo Vào họp ngay)
+        INSERT INTO events (group_id, created_by, title, description, location, meeting_url, color, start_time, end_time)
         VALUES (
             v_group_id,
             v_alice_id,
             'Họp thống nhất giao thức WebSocket & Phân quyền 3NF',
             'Chốt cấu trúc gói tin JSON đồng bộ lịch theo version và luồng đẩy nhắc nhở realtime',
             'Google Meet',
+            'https://meet.google.com/ta-demo-2026',
             '#2563EB',
             NOW() + INTERVAL '30 minutes',
             NOW() + INTERVAL '90 minutes'
         )
         RETURNING id INTO v_ev_grp;
+
+        -- Các sự kiện mẫu phân bố trong tuần giúp trang Hôm nay & Lịch tuần sinh động khi demo
+        DECLARE
+            v_ev_standup BIGINT;
+            v_ev_review  BIGINT;
+            v_ev_rehearse BIGINT;
+        BEGIN
+            INSERT INTO events (group_id, created_by, title, description, location, meeting_url, color, start_time, end_time)
+            VALUES (
+                v_group_id,
+                v_bob_id,
+                'Standup đồng bộ tiến độ đầu ngày',
+                'Điểm danh nhanh các đầu việc Backend, Frontend 3D và bộ test tích hợp.',
+                'Google Meet',
+                'https://meet.google.com/ta-standup-2026',
+                '#06B6D4',
+                NOW() + INTERVAL '4 hours',
+                NOW() + INTERVAL '4 hours 30 minutes'
+            )
+            RETURNING id INTO v_ev_standup;
+
+            INSERT INTO events (group_id, created_by, title, description, location, meeting_url, color, start_time, end_time)
+            VALUES (
+                v_group_id,
+                v_carol_id,
+                'Review giao diện Spatial 3D & Test báo thức',
+                'Kiểm duyệt Chrono Orbit 3D, Focus Zen 3D và trải nghiệm mobile Sáng/Tối.',
+                'Google Meet',
+                'https://meet.google.com/ta-demo-2026',
+                '#7C3AED',
+                NOW() + INTERVAL '1 day 2 hours',
+                NOW() + INTERVAL '1 day 3 hours 30 minutes'
+            )
+            RETURNING id INTO v_ev_review;
+
+            INSERT INTO events (group_id, created_by, title, description, location, color, start_time, end_time)
+            VALUES (
+                v_group_id,
+                v_alice_id,
+                'Tổng duyệt thuyết trình bảo vệ đồ án',
+                'Chạy thử toàn bộ kịch bản demo 1-cổng Docker, Alarm 3D và Meeting Poll.',
+                'Phòng Lab B204',
+                '#F59E0B',
+                NOW() + INTERVAL '2 days 4 hours',
+                NOW() + INTERVAL '2 days 5 hours 30 minutes'
+            )
+            RETURNING id INTO v_ev_rehearse;
+
+            INSERT INTO event_participants (event_id, user_id, rsvp_status, responded_at) VALUES
+                (v_ev_standup,  v_alice_id, 'ACCEPTED', NOW()),
+                (v_ev_standup,  v_bob_id,   'ACCEPTED', NOW()),
+                (v_ev_standup,  v_carol_id, 'ACCEPTED', NOW()),
+                (v_ev_standup,  v_dave_id,  'TENTATIVE', NOW()),
+                (v_ev_review,   v_alice_id, 'ACCEPTED', NOW()),
+                (v_ev_review,   v_bob_id,   'ACCEPTED', NOW()),
+                (v_ev_review,   v_carol_id, 'ACCEPTED', NOW()),
+                (v_ev_review,   v_dave_id,  'PENDING',  NULL),
+                (v_ev_rehearse, v_alice_id, 'ACCEPTED', NOW()),
+                (v_ev_rehearse, v_bob_id,   'ACCEPTED', NOW()),
+                (v_ev_rehearse, v_carol_id, 'PENDING',  NULL),
+                (v_ev_rehearse, v_dave_id,  'PENDING',  NULL);
+        END;
 
         -- Lịch cá nhân mẫu (group_id = NULL)
         INSERT INTO events (group_id, created_by, title, description, location, color, start_time, end_time)
@@ -92,13 +155,14 @@ BEGIN
             (v_alice_id, v_ev_grp, 'SYSTEM', 'Khởi tạo TeamAlarm thành công', 'Hệ thống đặt lịch & nhắc nhở nhóm chuẩn 3NF đã sẵn sàng.', FALSE, FALSE);
 
         -- Cuộc bình chọn giờ họp mẫu (Alice chưa vote -> hiện badge 1 trên Sidebar)
-        INSERT INTO meeting_polls (group_id, created_by, title, description, location, color, duration_minutes, deadline_at, status)
+        INSERT INTO meeting_polls (group_id, created_by, title, description, location, meeting_url, color, duration_minutes, deadline_at, status)
         VALUES (
             v_group_id,
             v_alice_id,
             'Bình chọn giờ tổng duyệt bảo vệ Đồ án Mạng',
             'Cả nhóm chọn khung giờ thuận tiện để chạy thử demo WebSocket, Team Alarm & Meeting Poll trước ngày bảo vệ.',
             'Phòng Lab B204 / Google Meet',
+            'https://meet.google.com/ta-demo-2026',
             '#2563EB',
             90,
             NOW() + INTERVAL '2 days',

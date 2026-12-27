@@ -1,11 +1,17 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
 import { TopBar } from './TopBar';
 import { Sidebar } from './Sidebar';
+import { MobileBottomNav } from './MobileBottomNav';
+import { UpNextMobileStrip } from './UpNextPill';
+import { FocusMiniBar } from '../focus/FocusMiniBar';
+import { FocusZenModal } from '../focus/FocusZenModal';
 import { NotificationsDrawer } from '../overlays/NotificationsDrawer';
 import { InvitationsModal } from '../overlays/InvitationsModal';
 import { AlarmModal } from '../calendar/AlarmModal';
+import { CalendarIcsModal } from '../calendar/CalendarIcsModal';
+import { AiBriefingModal } from '../calendar/AiBriefingModal';
 import type { CalendarEvent } from '../../types/api';
 
 interface AppShellProps {
@@ -13,7 +19,12 @@ interface AppShellProps {
   onCreateEvent: (start?: Date, end?: Date) => void;
   onOpenAiQuick: () => void;
   onOpenFindFreeTime?: () => void;
-  onOpenEvent: (eventId: number, occurrenceStart?: string, clickedEvent?: CalendarEvent) => void;
+  onOpenEvent: (
+    eventId: number,
+    occurrenceStart?: string,
+    clickedEvent?: CalendarEvent,
+    anchorRect?: DOMRect,
+  ) => void;
   onOpenTask: (taskId: number) => void;
   onRefreshWorkspace: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -30,6 +41,7 @@ export function AppShell({
   onLogout,
 }: AppShellProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const setAnchorDate = useAppStore((s) => s.setAnchorDate);
   const aiEnabled = useAppStore((s) => Boolean(s.appConfig.aiEnabled));
 
@@ -37,6 +49,8 @@ export function AppShell({
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [invOpen, setInvOpen] = useState(false);
+  const [icsOpen, setIcsOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
 
   useEffect(() => {
     if (!aiEnabled) return;
@@ -66,7 +80,7 @@ export function AppShell({
   const handleSelectSearchEvent = (ev: CalendarEvent) => {
     setAnchorDate(new Date(ev.startTime));
     navigate('/app/calendar');
-    onOpenEvent(ev.id);
+    onOpenEvent(ev.id, ev.recurrenceInstanceStart || ev.startTime, ev);
   };
 
   return (
@@ -76,8 +90,16 @@ export function AppShell({
         onOpenNotifications={() => setNotifOpen(true)}
         onOpenInvitations={() => setInvOpen(true)}
         onOpenAiQuick={onOpenAiQuick}
+        onOpenBriefing={() => setBriefingOpen(true)}
+        onOpenIcs={() => setIcsOpen(true)}
+        onOpenEvent={onOpenEvent}
         onSelectSearchEvent={handleSelectSearchEvent}
         onLogout={onLogout}
+      />
+
+      <UpNextMobileStrip
+        onOpenEvent={onOpenEvent}
+        hiddenOnPage={location.pathname.startsWith('/app/today')}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -90,13 +112,24 @@ export function AppShell({
           onOpenFindFreeTime={onOpenFindFreeTime}
         />
 
-        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">{children}</main>
+        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden pb-15 lg:pb-0">
+          {children}
+        </main>
       </div>
+
+      <MobileBottomNav
+        onOpenFindFreeTime={onOpenFindFreeTime}
+        onOpenBriefing={() => setBriefingOpen(true)}
+        onOpenIcs={() => setIcsOpen(true)}
+      />
+
+      <FocusMiniBar />
+      <FocusZenModal />
 
       <NotificationsDrawer
         open={notifOpen}
         onClose={() => setNotifOpen(false)}
-        onOpenEvent={onOpenEvent}
+        onOpenEvent={(eid) => onOpenEvent(eid)}
         onOpenTask={onOpenTask}
       />
 
@@ -106,7 +139,20 @@ export function AppShell({
         onChanged={onRefreshWorkspace}
       />
 
-      <AlarmModal onViewEvent={onOpenEvent} onViewTask={onOpenTask} />
+      <CalendarIcsModal
+        open={icsOpen}
+        onClose={() => setIcsOpen(false)}
+        onImported={onRefreshWorkspace}
+      />
+
+      <AiBriefingModal
+        open={briefingOpen}
+        onClose={() => setBriefingOpen(false)}
+        onOpenEvent={(eid, occ) => onOpenEvent(eid, occ)}
+        onOpenTask={onOpenTask}
+      />
+
+      <AlarmModal onViewEvent={(eid, occ) => onOpenEvent(eid, occ)} onViewTask={onOpenTask} />
     </div>
   );
 }

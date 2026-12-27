@@ -106,7 +106,7 @@ export function AiQuickCreateModal({
         role="dialog"
         aria-modal="true"
         aria-label="Tạo nhanh lịch bằng AI"
-        className="relative z-10 w-full max-w-lg overflow-hidden rounded-t-2xl border border-border bg-surface shadow-2xl sm:rounded-2xl"
+        className="ta-glass-strong animate-popover-in relative z-10 w-full max-w-lg overflow-hidden rounded-t-3xl sm:rounded-3xl"
       >
         <div className="flex items-start justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2.5">

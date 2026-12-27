@@ -25,11 +25,11 @@ class DatabaseUpgradeIntegrationTest {
     }
 
     @Test
-    void resetWithDemoSeedCreatesAll19TablesAndSampleData() throws SQLException {
+    void resetWithDemoSeedCreatesAll24TablesAndSampleData() throws SQLException {
         DatabaseInitializer.initialize(db, true, true);
         DatabaseManager.HealthCheckResult health = db.checkHealth();
         assertTrue(health.isSchemaReady(), "Missing tables: " + health.missingTables());
-        assertEquals(19, DatabaseManager.REQUIRED_TABLES.size());
+        assertEquals(24, DatabaseManager.REQUIRED_TABLES.size());
 
         try (var conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM meeting_polls WHERE status = 'OPEN'");
@@ -137,5 +137,79 @@ class DatabaseUpgradeIntegrationTest {
              ResultSet rs = ps.executeQuery()) {
             assertTrue(rs.next(), "notifications.task_id column must be added on upgrade");
         }
+    }
+
+    @Test
+    void upgradesLegacy19TableSchemaWithoutLosingUsersOrEvents() throws SQLException {
+        DatabaseInitializer.initialize(db, true, true);
+        db.inTransaction(conn -> {
+            String[] legacySql = {
+                "DROP TRIGGER IF EXISTS trg_user_avatars_updated_at ON user_avatars",
+                "DROP TABLE IF EXISTS user_avatars CASCADE",
+                "DROP TABLE IF EXISTS password_reset_otps CASCADE"
+            };
+            for (String sql : legacySql) {
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.execute();
+                }
+            }
+            return null;
+        });
+
+        DatabaseInitializer.initialize(db, false, false);
+        assertTrue(db.checkHealth().isSchemaReady(), "Missing tables: " + db.checkHealth().missingTables());
+        assertNotNull(new UserDao(db).findByUsername("alice").orElseThrow().getId());
+    }
+
+    @Test
+    void upgradesLegacy21TableSchemaWithoutLosingUsersOrEvents() throws SQLException {
+        DatabaseInitializer.initialize(db, true, true);
+        db.inTransaction(conn -> {
+            String[] legacySql = {
+                "DROP TRIGGER IF EXISTS trg_user_preferences_updated_at ON user_preferences",
+                "DROP TRIGGER IF EXISTS trg_user_calendar_feeds_updated_at ON user_calendar_feeds",
+                "DROP TABLE IF EXISTS user_preferences CASCADE",
+                "DROP TABLE IF EXISTS user_calendar_feeds CASCADE",
+                "DROP TABLE IF EXISTS group_invite_links CASCADE"
+            };
+            for (String sql : legacySql) {
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.execute();
+                }
+            }
+            return null;
+        });
+
+        DatabaseInitializer.initialize(db, false, false);
+        assertTrue(db.checkHealth().isSchemaReady(), "Missing tables: " + db.checkHealth().missingTables());
+        assertNotNull(new UserDao(db).findByUsername("alice").orElseThrow().getId());
+    }
+
+    @Test
+    void upgradesLegacy24TableSchemaMissingMeetingUrlColumns() throws SQLException {
+        DatabaseInitializer.initialize(db, true, true);
+        db.inTransaction(conn -> {
+            for (String sql : new String[]{
+                "ALTER TABLE events DROP COLUMN IF EXISTS meeting_url",
+                "ALTER TABLE meeting_polls DROP COLUMN IF EXISTS meeting_url"
+            }) {
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.execute();
+                }
+            }
+            return null;
+        });
+
+        DatabaseInitializer.initialize(db, false, false);
+        try (var conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT COUNT(*) FROM information_schema.columns "
+                             + "WHERE table_schema = 'public' AND column_name = 'meeting_url' "
+                             + "AND table_name IN ('events', 'meeting_polls')");
+             ResultSet rs = ps.executeQuery()) {
+            assertTrue(rs.next());
+            assertEquals(2, rs.getInt(1), "Both events and meeting_polls must have meeting_url after upgrade");
+        }
+        assertNotNull(new UserDao(db).findByUsername("alice").orElseThrow().getId());
     }
 }

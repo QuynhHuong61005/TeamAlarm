@@ -118,4 +118,56 @@ class SecurityPrimitivesTest {
         OriginValidator prodValidator = new OriginValidator(List.of(), true);
         assertFalse(prodValidator.isAllowed("http://localhost:5173", "localhost:8080"));
     }
+
+    @Test
+    void forgotPasswordEnforcesCooldownAndWindowLimits() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-27T10:00:00Z"));
+        AuthRateLimiter limiter = new AuthRateLimiter(clock);
+
+        // 1st request allowed
+        assertDoesNotThrow(() -> limiter.checkForgotPassword("203.0.113.50", "Alice@Example.com"));
+
+        // Immediate retry blocked by 60s cooldown with retryAfterSeconds detail
+        ServiceException cooldownEx = assertThrows(ServiceException.class,
+                () -> limiter.checkForgotPassword("203.0.113.50", "alice@example.com"));
+        assertEquals(ErrorCode.RATE_LIMITED, cooldownEx.getCode());
+        assertNotNull(cooldownEx.getDetails());
+        assertTrue(((Number) cooldownEx.getDetails().get("retryAfterSeconds")).longValue() > 0);
+
+        // After 61s: 2nd and 3rd allowed
+        clock.advanceSeconds(61);
+        assertDoesNotThrow(() -> limiter.checkForgotPassword("203.0.113.50", "alice@example.com"));
+        clock.advanceSeconds(61);
+        assertDoesNotThrow(() -> limiter.checkForgotPassword("203.0.113.50", "alice@example.com"));
+
+        // After 61s: 4th request for same account within 15 min blocked
+        clock.advanceSeconds(61);
+        ServiceException limitEx = assertThrows(ServiceException.class,
+                () -> limiter.checkForgotPassword("203.0.113.51", "alice@example.com"));
+        assertEquals(ErrorCode.RATE_LIMITED, limitEx.getCode());
+
+        // After full 15 min window resets
+        clock.advanceSeconds(901);
+        assertDoesNotThrow(() -> limiter.checkForgotPassword("203.0.113.51", "alice@example.com"));
+    }
+
+    @Test
+    void resetPasswordRateLimiterBlocks11thAttempt() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-27T10:00:00Z"));
+        AuthRateLimiter limiter = new AuthRateLimiter(clock);
+
+        for (int i = 0; i < 10; i++) {
+            assertDoesNotThrow(() -> limiter.checkResetPassword("198.51.100.20", "bob@example.com"));
+        }
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> limiter.checkResetPassword("198.51.100.20", "bob@example.com"));
+        assertEquals(ErrorCode.RATE_LIMITED, ex.getCode());
+
+        clock.advanceSeconds(901);
+        assertDoesNotThrow(() -> limiter.checkResetPassword("198.51.100.20", "bob@example.com"));
+    }
+
+    private static void assertNotNull(Object obj) {
+        org.junit.jupiter.api.Assertions.assertNotNull(obj);
+    }
 }

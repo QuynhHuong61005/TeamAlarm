@@ -38,7 +38,12 @@ public final class DatabaseManager implements AutoCloseable {
             "task_checklist_items",
             "task_reminders",
             "task_alarm_firings",
-            "task_alarm_recipient_states"
+            "task_alarm_recipient_states",
+            "password_reset_otps",
+            "user_avatars",
+            "group_invite_links",
+            "user_calendar_feeds",
+            "user_preferences"
     );
 
     private static volatile DatabaseManager instance;
@@ -78,6 +83,7 @@ public final class DatabaseManager implements AutoCloseable {
 
         hc.addDataSourceProperty("ApplicationName", "TeamAlarm-Backend");
         hc.addDataSourceProperty("reWriteBatchedInserts", "true");
+        hc.addDataSourceProperty("prepareThreshold", "0");
 
         return new HikariDataSource(hc);
     }

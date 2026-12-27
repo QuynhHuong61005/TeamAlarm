@@ -123,7 +123,19 @@ public class AiEventService {
             String color,
             String startTime,
             String endTime,
-            List<EventReminderDao.ReminderSlot> reminders) {
+            List<EventReminderDao.ReminderSlot> reminders,
+            String meetingUrl) {
+        public DraftInput(
+                Long groupId,
+                String title,
+                String description,
+                String location,
+                String color,
+                String startTime,
+                String endTime,
+                List<EventReminderDao.ReminderSlot> reminders) {
+            this(groupId, title, description, location, color, startTime, endTime, reminders, null);
+        }
     }
 
     public record ParseEventRequest(
@@ -143,7 +155,20 @@ public class AiEventService {
             String color,
             OffsetDateTime startTime,
             OffsetDateTime endTime,
-            List<EventReminderDao.ReminderSlot> reminders) {
+            List<EventReminderDao.ReminderSlot> reminders,
+            String meetingUrl) {
+        public AiEventDraft(
+                Long groupId,
+                String groupName,
+                String title,
+                String description,
+                String location,
+                String color,
+                OffsetDateTime startTime,
+                OffsetDateTime endTime,
+                List<EventReminderDao.ReminderSlot> reminders) {
+            this(groupId, groupName, title, description, location, color, startTime, endTime, reminders, null);
+        }
     }
 
     public record AiConflictItem(
@@ -170,7 +195,8 @@ public class AiEventService {
             String color,
             OffsetDateTime startTime,
             OffsetDateTime endTime,
-            List<EventReminderDao.ReminderSlot> reminders) {
+            List<EventReminderDao.ReminderSlot> reminders,
+            String meetingUrl) {
     }
 
     private record DbContext(
@@ -278,6 +304,9 @@ public class AiEventService {
             String title = (input != null && notBlank(input.title())) ? input.title().trim() : ev.getTitle();
             String desc = (input != null && input.description() != null) ? trimToNull(input.description()) : ev.getDescription();
             String loc = (input != null && input.location() != null) ? trimToNull(input.location()) : ev.getLocation();
+            String meetingUrl = (input != null && input.meetingUrl() != null)
+                    ? com.mycompany.teamalarm.util.MeetingUrlValidator.tryNormalizeOrNull(input.meetingUrl())
+                    : ev.getMeetingUrl();
             String color = (input != null && notBlank(input.color())) ? input.color().trim().toUpperCase(Locale.ROOT) : ev.getColor();
             OffsetDateTime start = parseOffsetFlexible(input != null ? input.startTime() : null, zoneId);
             if (start == null) {
@@ -291,7 +320,7 @@ public class AiEventService {
                     ? normalizeExistingReminders(input.reminders())
                     : ctx.existingReminders();
             return new BaseDraft(
-                    ev.getGroupId(), ev.getGroupName(), title, desc, loc, color, start, end, reminders);
+                    ev.getGroupId(), ev.getGroupName(), title, desc, loc, color, start, end, reminders, meetingUrl);
         }
 
         if (input == null) {
@@ -315,7 +344,8 @@ public class AiEventService {
                 notBlank(input.color()) ? input.color().trim().toUpperCase(Locale.ROOT) : null,
                 parseOffsetFlexible(input.startTime(), zoneId),
                 parseOffsetFlexible(input.endTime(), zoneId),
-                input.reminders() != null ? normalizeExistingReminders(input.reminders()) : null
+                input.reminders() != null ? normalizeExistingReminders(input.reminders()) : null,
+                com.mycompany.teamalarm.util.MeetingUrlValidator.tryNormalizeOrNull(input.meetingUrl())
         );
     }
 
@@ -458,6 +488,19 @@ public class AiEventService {
             location = null;
         }
 
+        String rawAiMeetingUrl = trimToNull(getNullableString(ai, "meetingUrl"));
+        String meetingUrl;
+        if (rawAiMeetingUrl != null) {
+            meetingUrl = com.mycompany.teamalarm.util.MeetingUrlValidator.tryNormalizeOrNull(rawAiMeetingUrl);
+            if (meetingUrl == null) {
+                warnings.add("Bỏ qua link họp do AI đề xuất vì URL không hợp lệ.");
+            }
+        } else if (hasBaseDraft && base != null) {
+            meetingUrl = base.meetingUrl();
+        } else {
+            meetingUrl = null;
+        }
+
         boolean clearDescription = getBooleanOrFalse(ai, "clearDescription");
         String aiDescription = trimToNull(getNullableString(ai, "description"));
         String description;
@@ -518,7 +561,8 @@ public class AiEventService {
                 color,
                 startTime,
                 endTime,
-                reminders
+                reminders,
+                meetingUrl
         );
     }
 
@@ -688,6 +732,9 @@ public class AiEventService {
             if (baseDraft.location() != null) {
                 baseObj.addProperty("location", baseDraft.location());
             }
+            if (baseDraft.meetingUrl() != null) {
+                baseObj.addProperty("meetingUrl", baseDraft.meetingUrl());
+            }
             if (baseDraft.color() != null) {
                 baseObj.addProperty("color", baseDraft.color());
             }
@@ -721,6 +768,7 @@ public class AiEventService {
         props.add("clearDescription", schemaType("BOOLEAN", true));
         props.add("location", schemaType("STRING", true));
         props.add("clearLocation", schemaType("BOOLEAN", true));
+        props.add("meetingUrl", schemaType("STRING", true));
         props.add("color", schemaType("STRING", true));
         props.add("groupId", schemaType("INTEGER", true));
         props.add("unmatchedGroupMention", schemaType("STRING", true));

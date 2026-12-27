@@ -30,12 +30,14 @@ import com.mycompany.teamalarm.service.AuthService;
 import com.mycompany.teamalarm.service.ErrorCode;
 import com.mycompany.teamalarm.service.EventService;
 import com.mycompany.teamalarm.service.FreeBusyService;
+import com.mycompany.teamalarm.service.GroupInviteLinkService;
 import com.mycompany.teamalarm.service.GroupService;
 import com.mycompany.teamalarm.service.MeetingPollService;
 import com.mycompany.teamalarm.service.NotificationService;
 import com.mycompany.teamalarm.service.ServiceException;
 import com.mycompany.teamalarm.service.TaskAlarmService;
 import com.mycompany.teamalarm.service.TaskService;
+import com.mycompany.teamalarm.service.UserPreferenceService;
 import com.mycompany.teamalarm.util.JsonUtil;
 import com.mycompany.teamalarm.ws.protocol.WsRequest;
 import com.mycompany.teamalarm.ws.protocol.WsResponse;
@@ -79,6 +81,16 @@ public class WsMessageDispatcher {
     private final MeetingPollService meetingPollService;
     private final TaskService taskService;
     private final TaskAlarmService taskAlarmService;
+    private GroupInviteLinkService groupInviteLinkService;
+    private UserPreferenceService userPreferenceService;
+
+    public void setGroupInviteLinkService(GroupInviteLinkService groupInviteLinkService) {
+        this.groupInviteLinkService = groupInviteLinkService;
+    }
+
+    public void setUserPreferenceService(UserPreferenceService userPreferenceService) {
+        this.userPreferenceService = userPreferenceService;
+    }
 
     public WsMessageDispatcher(
             AuthService authService,
@@ -262,10 +274,9 @@ public class WsMessageDispatcher {
                 );
             }
             case "USER_UPDATE_PROFILE" -> {
-                User updated = authService.updateProfile(
+                User updated = authService.updateFullName(
                         actorId,
-                        getString(p, "fullName", null),
-                        getString(p, "avatarUrl", null));
+                        getString(p, "fullName", null));
                 yield Map.of("user", updated);
             }
             case "USER_SEARCH" -> {
@@ -344,6 +355,30 @@ public class WsMessageDispatcher {
                 groupService.cancelInvitation(actorId, requireLong(p, "invitationId"));
                 yield Map.of("cancelled", true);
             }
+            case "GROUP_INVITE_LINK_CREATE" -> {
+                if (groupInviteLinkService == null) {
+                    throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ link mời chưa sẵn sàng");
+                }
+                Long groupId = requireLong(p, "groupId");
+                GroupRoleCode role = parseEnum(getString(p, "intendedRole", "EDITOR"), GroupRoleCode.class, "intendedRole");
+                Integer expiresInHours = (p.has("expiresInHours") && !p.get("expiresInHours").isJsonNull())
+                        ? p.get("expiresInHours").getAsInt() : null;
+                Integer maxUses = (p.has("maxUses") && !p.get("maxUses").isJsonNull())
+                        ? p.get("maxUses").getAsInt() : null;
+                yield Map.of("link", groupInviteLinkService.createInviteLink(actorId, groupId, role, expiresInHours, maxUses));
+            }
+            case "GROUP_INVITE_LINK_LIST" -> {
+                if (groupInviteLinkService == null) {
+                    throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ link mời chưa sẵn sàng");
+                }
+                yield Map.of("links", groupInviteLinkService.listGroupInviteLinks(actorId, requireLong(p, "groupId")));
+            }
+            case "GROUP_INVITE_LINK_REVOKE" -> {
+                if (groupInviteLinkService == null) {
+                    throw new ServiceException(ErrorCode.SERVICE_UNAVAILABLE, "Dịch vụ link mời chưa sẵn sàng");
+                }
+                yield Map.of("link", groupInviteLinkService.revokeInviteLink(actorId, requireLong(p, "linkId")));
+            }
             case "GROUP_MEMBER_ROLE" -> Map.of("member", groupService.changeMemberRole(
                     actorId,
                     requireLong(p, "groupId"),
@@ -407,7 +442,8 @@ public class WsMessageDispatcher {
                         requireDateTime(p, "endTime"),
                         parseReminders(p),
                         getString(p, "recurrenceRule", null),
-                        getString(p, "recurrenceTimezone", null));
+                        getString(p, "recurrenceTimezone", null),
+                        getString(p, "meetingUrl", null));
                 yield Map.of("event", eventService.createEvent(actorId, req));
             }
             case "EVENT_UPDATE" -> {
@@ -424,6 +460,9 @@ public class WsMessageDispatcher {
                 String recurrenceRule = p.has("recurrenceRule")
                         ? (p.get("recurrenceRule").isJsonNull() ? "" : p.get("recurrenceRule").getAsString())
                         : null;
+                String meetingUrl = p.has("meetingUrl")
+                        ? (p.get("meetingUrl").isJsonNull() ? null : p.get("meetingUrl").getAsString())
+                        : null;
                 EventService.UpdateEventRequest req = new EventService.UpdateEventRequest(
                         requireLong(p, "id"),
                         requireLong(p, "expectedVersion"),
@@ -438,7 +477,8 @@ public class WsMessageDispatcher {
                         recurrenceRule,
                         getString(p, "recurrenceTimezone", null),
                         editScope,
-                        occurrenceStart);
+                        occurrenceStart,
+                        meetingUrl);
                 yield Map.of("event", eventService.updateEvent(actorId, req));
             }
             case "EVENT_CANCEL" -> {
@@ -579,7 +619,8 @@ public class WsMessageDispatcher {
                         getString(p, "color", null),
                         getInt(p, "durationMinutes", 60),
                         deadlineAt,
-                        parsePollOptions(p));
+                        parsePollOptions(p),
+                        getString(p, "meetingUrl", null));
                 yield Map.of("poll", meetingPollService.createPoll(actorId, req));
             }
             case "POLL_VOTE" -> {
@@ -604,7 +645,8 @@ public class WsMessageDispatcher {
                         p.has("description") ? (p.get("description").isJsonNull() ? "" : p.get("description").getAsString()) : null,
                         p.has("location") ? (p.get("location").isJsonNull() ? "" : p.get("location").getAsString()) : null,
                         getString(p, "color", null),
-                        parseReminders(p));
+                        parseReminders(p),
+                        p.has("meetingUrl") ? (p.get("meetingUrl").isJsonNull() ? null : p.get("meetingUrl").getAsString()) : null);
                 MeetingPollService.FinalizePollResult res = meetingPollService.finalizePoll(actorId, req);
                 yield Map.of("poll", res.poll(), "event", res.event());
             }
@@ -850,6 +892,9 @@ public class WsMessageDispatcher {
         }
         if (taskService != null) {
             data.put("taskBadgeCount", taskService.countBadgeForUser(user.getId(), null));
+        }
+        if (userPreferenceService != null) {
+            data.put("preferences", userPreferenceService.getPreferences(user.getId()));
         }
 
         String lastSyncAtStr = getString(payload, "lastSyncAt", null);

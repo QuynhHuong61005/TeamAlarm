@@ -170,6 +170,34 @@ public class UserDao {
         }
     }
 
+    public Optional<User> updateFullName(Long userId, String fullName) throws SQLException {
+        try (Connection conn = db.getConnection()) {
+            return updateFullName(conn, userId, fullName);
+        }
+    }
+
+    public Optional<User> updateFullName(Connection conn, Long userId, String fullName) throws SQLException {
+        String sql = "UPDATE users SET full_name = ? WHERE id = ? RETURNING *";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, fullName);
+            ps.setLong(2, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapRow(rs)) : Optional.empty();
+            }
+        }
+    }
+
+    public Optional<User> updateAvatarUrl(Connection conn, Long userId, String avatarUrl) throws SQLException {
+        String sql = "UPDATE users SET avatar_url = ? WHERE id = ? RETURNING *";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, avatarUrl);
+            ps.setLong(2, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapRow(rs)) : Optional.empty();
+            }
+        }
+    }
+
     public boolean updatePasswordHash(Long userId, String newPasswordHash) throws SQLException {
         try (Connection conn = db.getConnection()) {
             return updatePasswordHash(conn, userId, newPasswordHash);

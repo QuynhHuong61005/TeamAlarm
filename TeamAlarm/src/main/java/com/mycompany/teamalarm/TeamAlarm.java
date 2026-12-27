@@ -9,13 +9,18 @@ import com.mycompany.teamalarm.dao.EventParticipantDao;
 import com.mycompany.teamalarm.dao.EventReminderDao;
 import com.mycompany.teamalarm.dao.GroupDao;
 import com.mycompany.teamalarm.dao.GroupInvitationDao;
+import com.mycompany.teamalarm.dao.GroupInviteLinkDao;
 import com.mycompany.teamalarm.dao.GroupRoleDao;
 import com.mycompany.teamalarm.dao.MeetingPollDao;
 import com.mycompany.teamalarm.dao.NotificationDao;
+import com.mycompany.teamalarm.dao.PasswordResetOtpDao;
 import com.mycompany.teamalarm.dao.TaskAlarmDao;
 import com.mycompany.teamalarm.dao.TaskDao;
 import com.mycompany.teamalarm.dao.TaskReminderDao;
+import com.mycompany.teamalarm.dao.UserAvatarDao;
+import com.mycompany.teamalarm.dao.UserCalendarFeedDao;
 import com.mycompany.teamalarm.dao.UserDao;
+import com.mycompany.teamalarm.dao.UserPreferencesDao;
 import com.mycompany.teamalarm.db.DatabaseInitializer;
 import com.mycompany.teamalarm.db.DatabaseManager;
 import com.mycompany.teamalarm.mail.EmailSender;
@@ -25,17 +30,22 @@ import com.mycompany.teamalarm.security.AiRateLimiter;
 import com.mycompany.teamalarm.security.AuthRateLimiter;
 import com.mycompany.teamalarm.security.OriginValidator;
 import com.mycompany.teamalarm.security.TokenManager;
+import com.mycompany.teamalarm.service.AiAssistantService;
 import com.mycompany.teamalarm.service.AiEventService;
 import com.mycompany.teamalarm.service.AlarmService;
 import com.mycompany.teamalarm.service.AuthService;
+import com.mycompany.teamalarm.service.AvatarService;
+import com.mycompany.teamalarm.service.CalendarIcsService;
 import com.mycompany.teamalarm.service.EventService;
 import com.mycompany.teamalarm.service.FreeBusyService;
+import com.mycompany.teamalarm.service.GroupInviteLinkService;
 import com.mycompany.teamalarm.service.GroupService;
 import com.mycompany.teamalarm.service.MeetingPollService;
 import com.mycompany.teamalarm.service.NotificationService;
 import com.mycompany.teamalarm.service.PermissionGuard;
 import com.mycompany.teamalarm.service.TaskAlarmService;
 import com.mycompany.teamalarm.service.TaskService;
+import com.mycompany.teamalarm.service.UserPreferenceService;
 import com.mycompany.teamalarm.web.TeamAlarmHttpServer;
 import com.mycompany.teamalarm.ws.SessionRegistry;
 import com.mycompany.teamalarm.ws.WsMessageDispatcher;
@@ -112,7 +122,12 @@ public class TeamAlarm {
             WsRealtimePublisher realtimePublisher = new WsRealtimePublisher(sessionRegistry, notificationService);
             EmailSender emailSender = new SmtpEmailService(cfg);
 
-            AuthService authService = new AuthService(db, userDao, tokenManager, permissionGuard);
+            AuthService authService = new AuthService(
+                    db, userDao, tokenManager, permissionGuard,
+                    new PasswordResetOtpDao(db), emailSender, cfg.getAuthTokenSecret(),
+                    cfg.isProduction(), 10, groupDao, realtimePublisher);
+            AvatarService avatarService = new AvatarService(
+                    db, userDao, new UserAvatarDao(db), groupDao, realtimePublisher);
             GroupService groupService = new GroupService(
                     db, userDao, roleDao, groupDao, invitationDao, participantDao,
                     notificationDao, permissionGuard, realtimePublisher, alarmFiringDao, meetingPollDao, sessionRegistry);
@@ -137,10 +152,21 @@ public class TeamAlarm {
                     db, taskAlarmDao, taskDao, taskReminderDao, groupDao, userDao,
                     notificationDao, permissionGuard, realtimePublisher, emailSender);
 
+            GroupInviteLinkService inviteLinkService = new GroupInviteLinkService(
+                    db, new GroupInviteLinkDao(db), groupDao, participantDao, userDao,
+                    notificationDao, permissionGuard, realtimePublisher);
+            UserPreferenceService preferenceService = new UserPreferenceService(
+                    new UserPreferencesDao(db), realtimePublisher);
+            CalendarIcsService calendarIcsService = new CalendarIcsService(
+                    db, eventDao, reminderDao, groupDao, userDao,
+                    new UserCalendarFeedDao(db), permissionGuard, eventService);
+
             WsMessageDispatcher dispatcher = new WsMessageDispatcher(
                     authService, groupService, eventService, freeBusyService, notificationService,
                     sessionRegistry, rateLimiter, alarmService, meetingPollService,
                     taskService, taskAlarmService);
+            dispatcher.setGroupInviteLinkService(inviteLinkService);
+            dispatcher.setUserPreferenceService(preferenceService);
 
             ReminderScheduler reminderScheduler = new ReminderScheduler(
                     db, eventDao, reminderDao, participantDao, groupDao, notificationDao,
@@ -160,9 +186,15 @@ public class TeamAlarm {
             AiEventService aiEventService = new AiEventService(
                     db, eventDao, reminderDao, groupDao, permissionGuard,
                     aiRateLimiter, geminiClient, cfg.isAiEnabled(), cfg.isMailEnabled());
+            AiAssistantService aiAssistantService = new AiAssistantService(
+                    db, eventService, eventDao, taskDao, groupDao, permissionGuard,
+                    aiRateLimiter, geminiClient, cfg.isAiEnabled());
 
             TeamAlarmHttpServer httpServer = new TeamAlarmHttpServer(
-                    cfg, db, authService, dispatcher, sessionRegistry, rateLimiter, originValidator, aiEventService);
+                    cfg, db, authService, dispatcher, sessionRegistry, rateLimiter, originValidator,
+                    aiEventService, avatarService);
+            httpServer.setUpgradeServices(
+                    inviteLinkService, calendarIcsService, preferenceService, aiAssistantService);
 
             CountDownLatch shutdownLatch = new CountDownLatch(1);
             DatabaseManager finalDb = db;

@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, CheckSquare, Clock, ListChecks, Plus, Settings, Shield, Sparkles, Users, X } from 'lucide-react';
+import { CalendarDays, CheckSquare, Clock, ListChecks, Plus, Settings, Shield, Sparkles, Sun, Users, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useAppStore } from '../../store/useAppStore';
 import { MiniCalendar } from './MiniCalendar';
 
@@ -72,7 +73,7 @@ export function Sidebar({
             onCloseMobile();
             onCreateEvent();
           }}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-hover"
+          className="ta-btn-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
         >
           <Plus className="h-4 w-4" />
           Tạo lịch mới
@@ -108,95 +109,48 @@ export function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="space-y-1">
-        <Link
-          to="/app/calendar"
-          onClick={onCloseMobile}
-          className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            location.pathname.startsWith('/app/calendar')
-              ? 'bg-primary/10 text-primary'
-              : 'text-fg hover:bg-surface-2'
-          }`}
-        >
-          <CalendarDays className="h-4 w-4" />
-          Lịch làm việc
-        </Link>
-        <Link
-          to="/app/tasks"
-          onClick={onCloseMobile}
-          className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            location.pathname.startsWith('/app/tasks')
-              ? 'bg-primary/10 text-primary'
-              : 'text-fg hover:bg-surface-2'
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <CheckSquare className="h-4 w-4" />
-            Công việc
-          </span>
-          {taskBadgeCount > 0 && (
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-              {taskBadgeCount}
-            </span>
-          )}
-        </Link>
-        <Link
-          to="/app/groups"
-          onClick={onCloseMobile}
-          className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            location.pathname.startsWith('/app/groups')
-              ? 'bg-primary/10 text-primary'
-              : 'text-fg hover:bg-surface-2'
-          }`}
-        >
-          <Users className="h-4 w-4" />
-          Nhóm của tôi
-        </Link>
-        <Link
-          to="/app/polls"
-          onClick={onCloseMobile}
-          className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            location.pathname.startsWith('/app/polls')
-              ? 'bg-primary/10 text-primary'
-              : 'text-fg hover:bg-surface-2'
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <ListChecks className="h-4 w-4" />
-            Bình chọn giờ
-          </span>
-          {unvotedOpenPollCount > 0 && (
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-              {unvotedOpenPollCount}
-            </span>
-          )}
-        </Link>
-        <Link
-          to="/app/settings"
-          onClick={onCloseMobile}
-          className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            location.pathname.startsWith('/app/settings')
-              ? 'bg-primary/10 text-primary'
-              : 'text-fg hover:bg-surface-2'
-          }`}
-        >
-          <Settings className="h-4 w-4" />
-          Cài đặt &amp; Bảo mật
-        </Link>
-        {user?.systemRole === 'SUPER_ADMIN' && (
-          <Link
-            to="/app/admin"
-            onClick={onCloseMobile}
-            className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-              location.pathname.startsWith('/app/admin')
-                ? 'bg-primary/10 text-primary'
-                : 'text-fg hover:bg-surface-2'
-            }`}
-          >
-            <Shield className="h-4 w-4" />
-            Quản trị hệ thống
-          </Link>
-        )}
+      <nav className="space-y-0.5">
+        {[
+          { to: '/app/today', label: 'Hôm nay', icon: Sun, badge: 0 },
+          { to: '/app/calendar', label: 'Lịch làm việc', icon: CalendarDays, badge: 0 },
+          { to: '/app/tasks', label: 'Công việc', icon: CheckSquare, badge: taskBadgeCount },
+          { to: '/app/groups', label: 'Nhóm của tôi', icon: Users, badge: 0 },
+          { to: '/app/polls', label: 'Bình chọn giờ', icon: ListChecks, badge: unvotedOpenPollCount },
+          { to: '/app/settings', label: 'Cài đặt & Bảo mật', icon: Settings, badge: 0 },
+          ...(user?.systemRole === 'SUPER_ADMIN'
+            ? [{ to: '/app/admin', label: 'Quản trị hệ thống', icon: Shield, badge: 0 }]
+            : []),
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = location.pathname.startsWith(item.to);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={onCloseMobile}
+              className={`relative flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                active ? 'text-primary' : 'text-fg hover:bg-surface-2'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="sidebar-active-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-xl border border-primary/20 bg-primary/10"
+                />
+              )}
+              <span className="relative z-10 flex items-center gap-2.5">
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </span>
+              {item.badge > 0 && (
+                <span className="ta-tabular relative z-10 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {item.badge}
+                </span>
+              )}
+            </Link>
+          );
+        })}
       </nav>
 
       {/* Mini Calendar */}

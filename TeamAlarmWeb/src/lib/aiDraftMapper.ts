@@ -6,6 +6,7 @@ export interface EventFormFields {
   title: string;
   groupId: string;
   location: string;
+  meetingUrl?: string;
   description: string;
   startLocal: string;
   endLocal: string;
@@ -44,6 +45,7 @@ export function mapAiDraftToFormFields(
     title: draft.title || '',
     groupId: resolvedGroupId,
     location: draft.location || '',
+    meetingUrl: draft.meetingUrl || '',
     description: draft.description || '',
     startLocal: draft.startTime ? toLocalInputValue(draft.startTime) : '',
     endLocal: draft.endTime ? toLocalInputValue(draft.endTime) : '',
@@ -64,6 +66,7 @@ export function buildCurrentDraftPayload(fields: EventFormFields): Partial<AiEve
     groupId: fields.groupId ? Number(fields.groupId) : null,
     title: fields.title.trim() || undefined,
     location: fields.location.trim() || null,
+    meetingUrl: (fields.meetingUrl || '').trim() || null,
     description: fields.description.trim() || null,
     color: fields.color || '#2563EB',
     startTime: startIso || undefined,

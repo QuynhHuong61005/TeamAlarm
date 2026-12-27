@@ -25,7 +25,7 @@ interface ApiEnvelope<T> {
 
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has('Content-Type')) {
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -58,7 +58,21 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
-import type { AiParseEventRequest, AiParseEventResponse, AppConfig, User } from '../types/api';
+import type {
+  AiActionItemsResponse,
+  AiBriefingResponse,
+  AiParseEventRequest,
+  AiParseEventResponse,
+  AppConfig,
+  CalendarFeedSettings,
+  GroupMember,
+  GroupSummary,
+  IcsImportCommitResult,
+  IcsImportPreviewResult,
+  InviteLinkPreview,
+  User,
+  UserPreferences,
+} from '../types/api';
 
 export const apiClient = {
   getConfig(): Promise<AppConfig> {
@@ -107,11 +121,166 @@ export const apiClient = {
     return requestJson('/api/auth/logout', { method: 'POST' });
   },
 
+  forgotPassword(body: {
+    usernameOrEmail: string;
+  }): Promise<{ message: string; cooldownSeconds: number; otpTtlMinutes: number }> {
+    return requestJson('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  resetPassword(body: {
+    usernameOrEmail: string;
+    otp: string;
+    newPassword: string;
+  }): Promise<{ reset: boolean }> {
+    return requestJson('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  uploadAvatar(file: Blob, filename = 'avatar.png'): Promise<{ user: User }> {
+    const formData = new FormData();
+    formData.append('file', file, filename);
+    return requestJson('/api/users/me/avatar', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  deleteAvatar(): Promise<{ user: User }> {
+    return requestJson('/api/users/me/avatar', {
+      method: 'DELETE',
+    });
+  },
+
   parseEventWithAi(body: AiParseEventRequest, signal?: AbortSignal): Promise<AiParseEventResponse> {
     return requestJson<AiParseEventResponse>('/api/ai/parse-event', {
       method: 'POST',
       body: JSON.stringify(body),
       signal,
+    });
+  },
+
+  previewInviteLink(code: string): Promise<InviteLinkPreview> {
+    return requestJson<InviteLinkPreview>(`/api/invite-links/${encodeURIComponent(code.trim())}`);
+  },
+
+  joinByInviteCode(code: string): Promise<{ group: GroupSummary; member: GroupMember; alreadyMember: boolean }> {
+    return requestJson(`/api/invite-links/${encodeURIComponent(code.trim())}/join`, {
+      method: 'POST',
+    });
+  },
+
+  getExportIcsUrl(params: { scope?: 'ALL' | 'PERSONAL' | 'GROUP'; groupId?: number | null; eventId?: number | null }): string {
+    const qs = new URLSearchParams();
+    if (params.eventId != null) {
+      qs.set('eventId', String(params.eventId));
+    } else if (params.scope) {
+      qs.set('scope', params.scope);
+      if (params.scope === 'GROUP' && params.groupId != null) {
+        qs.set('groupId', String(params.groupId));
+      }
+    }
+    return `/api/calendar/export.ics?${qs.toString()}`;
+  },
+
+  previewIcsImport(file: File, targetGroupId: number | null, timezone: string): Promise<IcsImportPreviewResult> {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    if (targetGroupId != null) fd.append('targetGroupId', String(targetGroupId));
+    fd.append('timezone', timezone);
+    return requestJson<IcsImportPreviewResult>('/api/calendar/import/preview', {
+      method: 'POST',
+      body: fd,
+    });
+  },
+
+  commitIcsImport(body: {
+    targetGroupId: number | null;
+    items: Array<{
+      title: string;
+      description?: string | null;
+      location?: string | null;
+      startTime: string;
+      endTime: string;
+      recurrenceRule?: string | null;
+      reminders: number[];
+    }>;
+  }): Promise<IcsImportCommitResult> {
+    return requestJson<IcsImportCommitResult>('/api/calendar/import/commit', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  getCalendarFeedSettings(): Promise<CalendarFeedSettings> {
+    return requestJson<CalendarFeedSettings>('/api/calendar/feed-settings');
+  },
+
+  rotateCalendarFeed(body: { includePersonal?: boolean; includeGroups?: boolean } = {}): Promise<CalendarFeedSettings> {
+    return requestJson<CalendarFeedSettings>('/api/calendar/feed-settings/rotate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateCalendarFeedSettings(body: {
+    enabled: boolean;
+    includePersonal: boolean;
+    includeGroups: boolean;
+  }): Promise<CalendarFeedSettings> {
+    return requestJson<CalendarFeedSettings>('/api/calendar/feed-settings', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  revokeCalendarFeed(): Promise<{ revoked: boolean }> {
+    return requestJson<{ revoked: boolean }>('/api/calendar/feed-settings', {
+      method: 'DELETE',
+    });
+  },
+
+  getPreferences(): Promise<{ preferences: UserPreferences }> {
+    return requestJson<{ preferences: UserPreferences }>('/api/users/me/preferences');
+  },
+
+  updatePreferences(body: Partial<UserPreferences>): Promise<{ preferences: UserPreferences }> {
+    return requestJson<{ preferences: UserPreferences }>('/api/users/me/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  getAiBriefing(body: { range: 'TODAY' | 'WEEK'; timezone: string }): Promise<AiBriefingResponse> {
+    return requestJson<AiBriefingResponse>('/api/ai/briefing', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  suggestTaskChecklist(body: {
+    title: string;
+    description?: string;
+    existingItems?: string[];
+  }): Promise<{ items: string[] }> {
+    return requestJson<{ items: string[] }>('/api/ai/suggest-checklist', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  extractMeetingActionItems(body: {
+    eventId: number;
+    notes: string;
+    timezone: string;
+  }): Promise<AiActionItemsResponse> {
+    return requestJson<AiActionItemsResponse>('/api/ai/extract-action-items', {
+      method: 'POST',
+      body: JSON.stringify(body),
     });
   },
 };

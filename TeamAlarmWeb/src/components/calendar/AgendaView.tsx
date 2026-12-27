@@ -14,7 +14,12 @@ import { isTaskOverdue } from '../../lib/taskUtils';
 interface AgendaViewProps {
   events: CalendarEvent[];
   deadlineTasks?: TaskItem[];
-  onOpenEvent: (eventId: number, occurrenceStart?: string, clickedEvent?: CalendarEvent) => void;
+  onOpenEvent: (
+    eventId: number,
+    occurrenceStart?: string,
+    clickedEvent?: CalendarEvent,
+    anchorRect?: DOMRect,
+  ) => void;
   onOpenTask?: (taskId: number) => void;
   onCreateEvent: () => void;
 }
@@ -138,7 +143,14 @@ export function AgendaView({
                   <button
                     key={getEventKey(ev)}
                     type="button"
-                    onClick={() => onOpenEvent(ev.id, ev.recurrenceInstanceStart || ev.startTime, ev)}
+                    onClick={(e) =>
+                      onOpenEvent(
+                        ev.id,
+                        ev.recurrenceInstanceStart || ev.startTime,
+                        ev,
+                        e.currentTarget.getBoundingClientRect(),
+                      )
+                    }
                     className={`flex w-full items-stretch gap-3 rounded-xl border border-border bg-surface p-3.5 text-left transition hover:border-primary/40 hover:shadow-xs ${
                       ev.status === 'CANCELLED' ? 'opacity-60' : ''
                     }`}

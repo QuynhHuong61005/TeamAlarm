@@ -2,17 +2,27 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
-  CheckSquare,
   Clock,
   Loader2,
   MapPin,
   Send,
+  Sparkles,
   Users,
+  Video,
+  VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useAppStore } from '../../store/useAppStore';
 import { wsClient, WsApiError } from '../../lib/wsClient';
-import { formatDateTimeVN, formatTimeVN, getInitials } from '../../lib/dateUtils';
+import { formatDateTimeVN, formatTimeVN } from '../../lib/dateUtils';
+import { playAlarmChime } from '../../lib/alarmAudio';
+import { shouldPlayAlarmSound } from '../../lib/userPreferences';
+import { openMeetingLinkExternal, resolveMeetingLink } from '../../lib/meetingLink';
+import { createPreviewAlarmPayload } from '../../lib/alarmPreview';
+import { Spatial3DCanvas } from '../three/Spatial3DCanvas';
+import { UserAvatar } from '../common/UserAvatar';
 import { TASK_PRIORITY_CLASSES, TASK_PRIORITY_LABELS } from '../../lib/taskUtils';
 import type { AlarmRecipientItem, ReminderTriggeredPayload, TaskAlarmTriggeredPayload } from '../../types/api';
 
@@ -32,6 +42,8 @@ function remainingPingSeconds(lastPingedAt?: string | null, nowMs = Date.now()):
 
 export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
   const user = useAppStore((s) => s.user);
+  const theme = useAppStore((s) => s.theme);
+  const preferences = useAppStore((s) => s.preferences);
   const groups = useAppStore((s) => s.groups);
   const groupOnlineIds = useAppStore((s) => s.groupOnlineIds);
   const events = useAppStore((s) => s.events);
@@ -47,6 +59,34 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
   const [pingingUserId, setPingingUserId] = useState<number | null>(null);
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [mutedForCurrent, setMutedForCurrent] = useState(false);
+
+  const activeAlarmKey = alarm
+    ? `${alarm.kind || 'EVENT'}:${alarm.firingId ?? (alarm.kind === 'TASK' ? alarm.taskId : alarm.eventId)}`
+    : '';
+
+  useEffect(() => {
+    setMutedForCurrent(false);
+  }, [activeAlarmKey]);
+
+  useEffect(() => {
+    const previewing = alarm != null && alarm.kind !== 'TASK' && Boolean(alarm.isPreview);
+    if (!alarm || previewing || mutedForCurrent || !preferences.alarmRepeat) return;
+    const isUrgent =
+      alarm.triggerReason === 'PING' ||
+      (alarm.kind === 'TASK' && (alarm as TaskAlarmTriggeredPayload).triggerKind === 'PING');
+    if (!shouldPlayAlarmSound(preferences, isUrgent)) return;
+    let count = 0;
+    const timer = window.setInterval(() => {
+      count += 1;
+      if (count >= 10) {
+        window.clearInterval(timer);
+        return;
+      }
+      playAlarmChime(preferences.alarmSound, preferences.alarmVolume);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [alarm, activeAlarmKey, mutedForCurrent, preferences]);
 
   useEffect(() => {
     const hasLocal = Object.values(cooldowns).some((sec) => sec > 0);
@@ -135,12 +175,29 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
 
     return (
       <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-        <div className="fixed inset-0 bg-black/55 backdrop-blur-xs" />
-        <div
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+        />
+        <button
+          type="button"
+          onClick={() => setMutedForCurrent(true)}
+          className="fixed right-5 top-5 z-[80] inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/50 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-black/70"
+        >
+          <VolumeX className="h-3.5 w-3.5" />
+          {mutedForCurrent ? 'Đã tắt tiếng' : 'Tắt chuông'}
+        </button>
+        <motion.div
+          initial={{ opacity: 0, scale: 0.92, y: 14 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 28 }}
           role="alertdialog"
           aria-modal="true"
-          className={`relative z-10 w-full max-w-md overflow-hidden rounded-2xl border bg-surface p-6 shadow-2xl ${
-            isOverdueAlarm || isPingAlarm ? 'border-rose-500/50' : 'border-amber-500/45'
+          className={`ta-glass-strong relative z-10 w-full max-w-md overflow-hidden rounded-3xl p-6 ${
+            isOverdueAlarm || isPingAlarm
+              ? 'border-rose-500/55 shadow-[0_0_50px_-12px_rgba(244,63,94,0.45)]'
+              : 'border-amber-500/45 shadow-[0_0_50px_-12px_rgba(245,158,11,0.35)]'
           }`}
         >
           {activeAlarms.length > 1 && (
@@ -152,21 +209,20 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
           )}
 
           {isPingAlarm && (
-            <div className="mb-4 flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200">
+            <div className="mb-3 flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200">
               <Zap className="h-4 w-4 shrink-0" />
               <span>{taskAlarm.pingedByFullName || 'Thành viên nhóm'} vừa thúc tiến độ công việc này!</span>
             </div>
           )}
 
           <div className="text-center">
-            <div
-              className={`mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl ${
-                isOverdueAlarm || isPingAlarm
-                  ? 'bg-rose-500/15 text-rose-500'
-                  : 'bg-amber-500/15 text-amber-500'
-              }`}
-            >
-              <CheckSquare className="animate-bell h-7 w-7" />
+            <div className="mx-auto mb-2 h-36 w-52">
+              <Spatial3DCanvas
+                variant="alarm"
+                theme={theme}
+                urgent={isOverdueAlarm || isPingAlarm}
+                className="h-full w-full"
+              />
             </div>
             <div
               className={`text-xs font-bold uppercase tracking-wider ${
@@ -249,38 +305,82 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
               <CheckCircle2 className="h-3.5 w-3.5" /> Hoàn thành ngay
             </button>
           </div>
-        </div>
+        </motion.div>
       </div>
     );
   }
 
   // ==================== EVENT ALARM BRANCH ====================
   const eventAlarm = alarm as ReminderTriggeredPayload;
+  const isPreview = Boolean(eventAlarm.isPreview);
+  const isUrgentEvent = eventAlarm.triggerReason === 'PING';
   const isGroup = eventAlarm.groupId != null;
   const firingId = eventAlarm.firingId != null ? Number(eventAlarm.firingId) : null;
   const occEndIso = eventAlarm.occurrenceEnd || eventAlarm.eventEndTime;
   const canSnooze =
-    firingId != null && occEndIso != null && new Date(occEndIso).getTime() > Date.now();
+    isPreview ||
+    (firingId != null && occEndIso != null && new Date(occEndIso).getTime() > Date.now());
 
-  const groupSummary = isGroup ? groups.get(Number(eventAlarm.groupId)) : undefined;
-  const cachedEvent = events.get(String(eventAlarm.eventId));
+  const groupSummary = isGroup && !isPreview ? groups.get(Number(eventAlarm.groupId)) : undefined;
+  const cachedEvent = !isPreview ? events.get(String(eventAlarm.eventId)) : undefined;
+  const meetingLink = resolveMeetingLink(
+    eventAlarm.eventMeetingUrl || cachedEvent?.meetingUrl,
+    eventAlarm.eventLocation || cachedEvent?.location,
+  );
   const creatorId =
     eventAlarm.eventCreatedBy != null ? Number(eventAlarm.eventCreatedBy) : cachedEvent?.createdBy ?? null;
   const canPing =
-    isGroup &&
-    firingId != null &&
-    user != null &&
-    (groupSummary?.currentUserRole === 'OWNER' ||
-      groupSummary?.currentUserRole === 'ADMIN' ||
-      (creatorId != null && Number(creatorId) === Number(user.id)));
-  const onlineSet = isGroup ? groupOnlineIds.get(Number(eventAlarm.groupId)) : undefined;
+    isPreview ||
+    (isGroup &&
+      firingId != null &&
+      user != null &&
+      (groupSummary?.currentUserRole === 'OWNER' ||
+        groupSummary?.currentUserRole === 'ADMIN' ||
+        (creatorId != null && Number(creatorId) === Number(user.id))));
+  const onlineSet = isGroup && !isPreview ? groupOnlineIds.get(Number(eventAlarm.groupId)) : undefined;
 
   const activeRoster = roster.filter((r) => r.state !== 'SUPERSEDED');
   const ackedCount = activeRoster.filter((r) => r.state === 'ACKED').length;
   const snoozedCount = activeRoster.filter((r) => r.state === 'SNOOZED').length;
   const pendingCount = activeRoster.filter((r) => r.state === 'PENDING').length;
 
+  const handleJoinMeetingAndAck = async () => {
+    if (!meetingLink) return;
+    if (isPreview) {
+      setActiveAlarm(null);
+      pushToast(`(Xem thử) Sẽ mở phòng ${meetingLink.label} và tự động báo Đã sẵn sàng.`, 'info');
+      return;
+    }
+    openMeetingLinkExternal(meetingLink.url);
+    if (firingId == null) {
+      setActiveAlarm(null);
+      return;
+    }
+    setBusyAction('ACK');
+    try {
+      const resp = await wsClient.request<{ teamRoster?: AlarmRecipientItem[] }>('ALARM_ACK', {
+        firingId,
+      });
+      if (Array.isArray(resp.data?.teamRoster)) {
+        updateAlarmRoster(firingId, resp.data.teamRoster);
+      }
+      dismissAlarmByFiringId(firingId);
+    } catch {
+      pushToast(
+        'Đã mở phòng họp, nhưng chưa đồng bộ được trạng thái Sẵn sàng. Vui lòng thử lại nếu cần.',
+        'warning',
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleAck = async () => {
+    if (isPreview) {
+      setActiveAlarm(null);
+      pushToast('Đã đóng bản xem thử Báo thức 3D.', 'info');
+      return;
+    }
     if (firingId == null) {
       setActiveAlarm(null);
       return;
@@ -308,6 +408,11 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
   };
 
   const handleSnooze = async (minutes: number) => {
+    if (isPreview) {
+      setActiveAlarm(null);
+      pushToast(`(Xem thử) Đã mô phỏng hẹn báo lại sau ${minutes} phút.`, 'info');
+      return;
+    }
     if (firingId == null) return;
     setBusyAction(minutes);
     try {
@@ -328,6 +433,12 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
   };
 
   const handlePing = async (targetUserId: number, fullName: string) => {
+    if (isPreview) {
+      setCooldowns((prev) => ({ ...prev, [`-1:${targetUserId}`]: 60 }));
+      setNowTick(Date.now());
+      pushToast(`(Xem thử) Đã mô phỏng nhắc khẩn tới ${fullName}.`, 'success');
+      return;
+    }
     if (firingId == null) return;
     setPingingUserId(targetUserId);
     try {
@@ -354,13 +465,75 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/55 backdrop-blur-xs" />
-      <div
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        onClick={isPreview ? () => setActiveAlarm(null) : undefined}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+      />
+      {!isPreview && (
+        <button
+          type="button"
+          onClick={() => setMutedForCurrent(true)}
+          className="fixed right-5 top-5 z-[80] inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/50 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-black/70"
+        >
+          <VolumeX className="h-3.5 w-3.5" />
+          {mutedForCurrent ? 'Đã tắt tiếng' : 'Tắt chuông'}
+        </button>
+      )}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.92, y: 14 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 28 }}
         role="alertdialog"
         aria-modal="true"
-        className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-primary/40 bg-surface shadow-2xl"
+        className={`ta-glass-strong relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl ${
+          isUrgentEvent
+            ? 'border-rose-500/55 shadow-[0_0_54px_-12px_rgba(244,63,94,0.48)]'
+            : 'border-primary/45 shadow-[0_0_54px_-12px_rgba(59,130,246,0.42)]'
+        }`}
       >
-        <div className="overflow-y-auto p-6">
+        <div className="overflow-y-auto p-5">
+          {isPreview && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/8 px-3 py-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+                <Sparkles className="h-3.5 w-3.5" /> Chế độ xem thử 3D
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveAlarm(createPreviewAlarmPayload('SCHEDULED', user))}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    !isUrgentEvent
+                      ? 'bg-primary text-white shadow-xs'
+                      : 'bg-surface/80 text-muted hover:text-fg'
+                  }`}
+                >
+                  Nhắc lịch thường
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveAlarm(createPreviewAlarmPayload('PING', user))}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    isUrgentEvent
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'bg-surface/80 text-muted hover:text-fg'
+                  }`}
+                >
+                  Ping khẩn 3D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveAlarm(null)}
+                  className="flex h-6 w-6 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-fg"
+                  aria-label="Đóng xem thử"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeAlarms.length > 1 && (
             <div className="mb-3 flex justify-center">
               <span className="rounded-full bg-primary/10 px-3 py-0.5 text-[11px] font-semibold text-primary">
@@ -370,7 +543,7 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
           )}
 
           {eventAlarm.triggerReason === 'PING' && (
-            <div className="mb-4 flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200">
+            <div className="mb-3 flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200">
               <Zap className="h-4 w-4 shrink-0" />
               <span>
                 {eventAlarm.pingedByFullName || 'Người chủ trì'} vừa gọi nhắc bạn vào sự kiện này!
@@ -378,23 +551,32 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
             </div>
           )}
           {eventAlarm.triggerReason === 'SNOOZE' && (
-            <div className="mb-4 flex items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
+            <div className="mb-3 flex items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
               <Clock className="h-4 w-4 shrink-0" />
               <span>Báo lại theo lịch hẹn Snooze của bạn</span>
             </div>
           )}
           {eventAlarm.triggerReason === 'CATCH_UP' && (
-            <div className="mb-4 flex items-center justify-center gap-2 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary">
+            <div className="mb-3 flex items-center justify-center gap-2 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary">
               <BellRing className="h-4 w-4 shrink-0" />
               <span>Báo thức nổ trong lúc bạn đang ngoại tuyến</span>
             </div>
           )}
 
           <div className="text-center">
-            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <BellRing className="animate-bell h-7 w-7" />
+            <div className="mx-auto mb-1 h-32 w-48">
+              <Spatial3DCanvas
+                variant="alarm"
+                theme={theme}
+                urgent={isUrgentEvent}
+                className="h-full w-full"
+              />
             </div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-primary">
+            <div
+              className={`text-xs font-bold uppercase tracking-wider ${
+                isUrgentEvent ? 'text-rose-600 dark:text-rose-400' : 'text-primary'
+              }`}
+            >
               {eventAlarm.remindBeforeMinutes === 0
                 ? 'Đến giờ bắt đầu sự kiện'
                 : `Nhắc nhở trước ${eventAlarm.remindBeforeMinutes} phút`}
@@ -457,16 +639,14 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
                       className="flex items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5 text-xs"
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <div className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">
-                          {getInitials(r.fullName || r.username)}
-                          <span
-                            className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface ${
-                              (onlineSet ? onlineSet.has(Number(r.userId)) : r.online)
-                                ? 'bg-success'
-                                : 'bg-muted/40'
-                            }`}
-                          />
-                        </div>
+                        <UserAvatar
+                          userId={r.userId}
+                          avatarUrl={r.avatarUrl}
+                          name={r.fullName || r.username}
+                          size="sm"
+                          showOnline
+                          online={onlineSet ? onlineSet.has(Number(r.userId)) : r.online}
+                        />
                         <div className="min-w-0">
                           <div className="truncate font-medium text-fg">
                             {r.fullName}
@@ -539,10 +719,26 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
             </div>
           )}
 
-          <div className="mt-5 flex items-center justify-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {meetingLink && (
+              <button
+                type="button"
+                disabled={busyAction != null}
+                onClick={handleJoinMeetingAndAck}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <Video className="h-4 w-4" />
+                Vào họp ngay · {meetingLink.label}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
+                if (isPreview) {
+                  setActiveAlarm(null);
+                  pushToast('(Xem thử) Sẽ mở chi tiết sự kiện.', 'info');
+                  return;
+                }
                 const id = eventAlarm.eventId;
                 const occStart = eventAlarm.occurrenceStart || eventAlarm.eventStartTime;
                 setActiveAlarm(null);
@@ -556,14 +752,18 @@ export function AlarmModal({ onViewEvent, onViewTask }: AlarmModalProps) {
               type="button"
               disabled={busyAction != null}
               onClick={handleAck}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:opacity-60"
+              className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-sm font-semibold transition disabled:opacity-60 ${
+                meetingLink
+                  ? 'border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'
+                  : 'ta-btn-primary'
+              }`}
             >
               {busyAction === 'ACK' && <Loader2 className="h-4 w-4 animate-spin" />}
               {isGroup ? 'Đã sẵn sàng' : 'Tắt chuông & Xác nhận'}
             </button>
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

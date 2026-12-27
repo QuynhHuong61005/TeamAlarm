@@ -5,12 +5,16 @@ import { apiClient } from './lib/apiClient';
 import { wsClient } from './lib/wsClient';
 import { broadcastLogout, subscribeLogout } from './lib/authChannel';
 import { playAlarmChime, showBrowserNotification } from './lib/alarmAudio';
+import { shouldPlayAlarmSound, shouldShowNotificationToast } from './lib/userPreferences';
 import { getVisibleRange } from './lib/calendarLayout';
-import { toIsoWithLocalOffset } from './lib/dateUtils';
+import { toIsoWithLocalOffset, startOfDay } from './lib/dateUtils';
 import { useAppStore } from './store/useAppStore';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { JoinGroupPage } from './pages/JoinGroupPage';
+import { TodayPage } from './pages/TodayPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { TasksPage } from './pages/TasksPage';
 import { GroupsPage } from './pages/GroupsPage';
@@ -18,7 +22,8 @@ import { PollsPage } from './pages/PollsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AdminPage } from './pages/AdminPage';
 import { AppShell } from './components/layout/AppShell';
-import { EventModal } from './components/calendar/EventModal';
+import { EventPopover } from './components/calendar/EventPopover';
+import { EventDrawer } from './components/calendar/EventDrawer';
 import { TaskModal } from './components/tasks/TaskModal';
 import { AiQuickCreateModal } from './components/calendar/AiQuickCreateModal';
 import { FindFreeTimeModal } from './components/calendar/FindFreeTimeModal';
@@ -35,6 +40,7 @@ import type {
   TaskAlarmTriggeredPayload,
   TaskItem,
   User,
+  UserPreferences,
 } from './types/api';
 
 interface TaskModalState {
@@ -47,7 +53,14 @@ interface TaskModalState {
   externalVersion?: number | null;
 }
 
-interface EventModalState {
+interface EventPopoverState {
+  open: boolean;
+  event: CalendarEvent | null;
+  occurrenceStart?: string | null;
+  anchorRect?: DOMRect | null;
+}
+
+interface EventDrawerState {
   open: boolean;
   mode: 'create' | 'detail';
   event: CalendarEvent | null;
@@ -72,7 +85,11 @@ export function App() {
   const clearWorkspace = useAppStore((s) => s.clearWorkspace);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const [eventModal, setEventModal] = useState<EventModalState>({
+  const [eventPopover, setEventPopover] = useState<EventPopoverState>({
+    open: false,
+    event: null,
+  });
+  const [eventModal, setEventModal] = useState<EventDrawerState>({
     open: false,
     mode: 'create',
     event: null,
@@ -138,6 +155,21 @@ export function App() {
     if (resp.serverTime) st.setLastSyncAt(resp.serverTime);
   }, []);
 
+  const refreshUpcomingEvents = useCallback(async () => {
+    try {
+      const from = startOfDay(new Date());
+      const to = new Date(from.getTime() + 48 * 60 * 60_000);
+      const resp = await wsClient.request<{ events: CalendarEvent[] }>('CALENDAR_UNIFIED', {
+        from: toIsoWithLocalOffset(from),
+        to: toIsoWithLocalOffset(to),
+        includeCancelled: true,
+      });
+      useAppStore.getState().replaceUpcomingEvents(resp.data.events || []);
+    } catch {
+      // ignore silently if reconnecting
+    }
+  }, []);
+
   const refreshPollBadge = useCallback(async () => {
     try {
       const resp = await wsClient.request<{ unvotedOpenCount: number }>('POLL_LIST', {});
@@ -169,15 +201,17 @@ export function App() {
       refreshInvitations(),
       refreshNotifications(),
       refreshCalendar(),
+      refreshUpcomingEvents(),
       refreshPollBadge(),
       refreshTasks(),
     ]);
-  }, [refreshGroups, refreshInvitations, refreshNotifications, refreshCalendar, refreshPollBadge, refreshTasks]);
+  }, [refreshGroups, refreshInvitations, refreshNotifications, refreshCalendar, refreshUpcomingEvents, refreshPollBadge, refreshTasks]);
 
   const forceLocalLogout = useCallback(
     (message?: string, notifyOtherTabs = false) => {
       wsClient.disconnect();
       clearWorkspace();
+      setEventPopover({ open: false, event: null });
       setEventModal({ open: false, mode: 'create', event: null });
       setTaskModal({ open: false, mode: 'create', task: null });
       setAiQuickOpen(false);
@@ -205,9 +239,14 @@ export function App() {
       activeTaskAlarms?: TaskAlarmTriggeredPayload[];
       taskBadgeCount?: number;
       unvotedOpenPollCount?: number;
+      preferences?: UserPreferences;
     }>('AUTH_RESUME', resumePayload);
 
     setUser(resp.data.user);
+    if (resp.data.preferences) {
+      useAppStore.getState().setPreferences(resp.data.preferences);
+    }
+    const prefs = resp.data.preferences ?? useAppStore.getState().preferences;
     if (resp.serverTime) {
       useAppStore.getState().setLastSyncAt(resp.serverTime);
     }
@@ -222,19 +261,23 @@ export function App() {
     }
     if (Array.isArray(resp.data.activeAlarms) && resp.data.activeAlarms.length > 0) {
       useAppStore.getState().enqueueCatchUpAlarms(resp.data.activeAlarms);
-      playAlarmChime();
-      showBrowserNotification(
-        resp.data.activeAlarms[0].eventTitle || 'Báo thức TeamAlarm',
-        'Bạn có báo thức đang chờ xác nhận!',
-      );
+      if (shouldPlayAlarmSound(prefs, false)) {
+        playAlarmChime(prefs.alarmSound, prefs.alarmVolume);
+        showBrowserNotification(
+          resp.data.activeAlarms[0].eventTitle || 'Báo thức TeamAlarm',
+          'Bạn có báo thức đang chờ xác nhận!',
+        );
+      }
     }
     if (Array.isArray(resp.data.activeTaskAlarms) && resp.data.activeTaskAlarms.length > 0) {
       useAppStore.getState().enqueueCatchUpAlarms(resp.data.activeTaskAlarms);
-      playAlarmChime();
-      showBrowserNotification(
-        resp.data.activeTaskAlarms[0].taskTitle || 'Nhắc hạn công việc',
-        'Bạn có công việc đang cần xử lý!',
-      );
+      if (shouldPlayAlarmSound(prefs, false)) {
+        playAlarmChime(prefs.alarmSound, prefs.alarmVolume);
+        showBrowserNotification(
+          resp.data.activeTaskAlarms[0].taskTitle || 'Nhắc hạn công việc',
+          'Bạn có công việc đang cần xử lý!',
+        );
+      }
     }
     if ((resp.data.undeliveredNotifications || []).length > 0) {
       pushToast(
@@ -265,7 +308,7 @@ export function App() {
         const ev = data.event as CalendarEvent | undefined;
         if (!ev) return;
         if (ev.recurring || ev.recurrenceRule || ev.parentEventId != null) {
-          void refreshCalendar().catch(() => {});
+          void Promise.all([refreshCalendar(), refreshUpcomingEvents()]).catch(() => {});
         } else {
           st.applyEventChange(changeType, ev);
         }
@@ -282,6 +325,13 @@ export function App() {
             );
           }
         }
+        if (changeType === 'DELETED') {
+          setEventPopover((prev) =>
+            prev.open && prev.event?.id === Number(ev.id)
+              ? { open: false, event: null }
+              : prev,
+          );
+        }
       }),
       wsClient.onPush('GROUP_CHANGED', async () => {
         try {
@@ -294,21 +344,27 @@ export function App() {
         const n = data.notification as NotificationItem | undefined;
         if (!n) return;
         useAppStore.getState().prependNotification(n);
-        pushToast(
-          `${n.title}: ${n.message}`,
-          n.type === 'REMINDER' || n.type === 'ALARM_PING' ? 'warning' : 'info',
-        );
+        if (shouldShowNotificationToast(useAppStore.getState().preferences, n.type)) {
+          pushToast(
+            `${n.title}: ${n.message}`,
+            n.type === 'REMINDER' || n.type === 'ALARM_PING' ? 'warning' : 'info',
+          );
+        }
       }),
       wsClient.onPush('REMINDER_TRIGGERED', (data) => {
         const alarm = data as unknown as ReminderTriggeredPayload;
         if (!alarm?.eventId) return;
-        playAlarmChime();
-        showBrowserNotification(
-          alarm.eventTitle || 'Nhắc nhở TeamAlarm',
-          alarm.triggerReason === 'PING'
-            ? `${alarm.pingedByFullName || 'Người chủ trì'} vừa gọi nhắc bạn!`
-            : 'Sự kiện sắp đến giờ!',
-        );
+        const prefs = useAppStore.getState().preferences;
+        const isUrgent = alarm.triggerReason === 'PING';
+        if (shouldPlayAlarmSound(prefs, isUrgent)) {
+          playAlarmChime(prefs.alarmSound, prefs.alarmVolume);
+          showBrowserNotification(
+            alarm.eventTitle || 'Nhắc nhở TeamAlarm',
+            isUrgent
+              ? `${alarm.pingedByFullName || 'Người chủ trì'} vừa gọi nhắc bạn!`
+              : 'Sự kiện sắp đến giờ!',
+          );
+        }
         useAppStore.getState().enqueueOrUpdateAlarm(alarm);
       }),
       wsClient.onPush('ALARM_DISMISSED', (data) => {
@@ -354,15 +410,19 @@ export function App() {
       wsClient.onPush('TASK_ALARM_TRIGGERED', (data) => {
         const alarm = data as unknown as TaskAlarmTriggeredPayload;
         if (!alarm?.taskId) return;
-        playAlarmChime();
-        showBrowserNotification(
-          alarm.taskTitle || 'Nhắc hạn công việc',
-          alarm.triggerKind === 'OVERDUE'
-            ? 'Công việc đã quá hạn!'
-            : alarm.triggerReason === 'PING'
-              ? `${alarm.pingedByFullName || 'Thành viên'} vừa thúc tiến độ!`
-              : 'Công việc sắp đến hạn!',
-        );
+        const prefs = useAppStore.getState().preferences;
+        const isUrgent = alarm.triggerReason === 'PING' || alarm.triggerKind === 'PING';
+        if (shouldPlayAlarmSound(prefs, isUrgent)) {
+          playAlarmChime(prefs.alarmSound, prefs.alarmVolume);
+          showBrowserNotification(
+            alarm.taskTitle || 'Nhắc hạn công việc',
+            alarm.triggerKind === 'OVERDUE'
+              ? 'Công việc đã quá hạn!'
+              : isUrgent
+                ? `${alarm.pingedByFullName || 'Thành viên'} vừa thúc tiến độ!`
+                : 'Công việc sắp đến hạn!',
+          );
+        }
         useAppStore.getState().enqueueOrUpdateAlarm({ ...alarm, kind: 'TASK' });
       }),
       wsClient.onPush('TASK_ALARM_DISMISSED', (data) => {
@@ -379,6 +439,22 @@ export function App() {
             Array.isArray(data.groupIds) ? data.groupIds.map(Number) : [],
           );
       }),
+      wsClient.onPush('USER_PROFILE_UPDATED', (data) => {
+        const profile = data.user as { id?: number; fullName?: string; avatarUrl?: string | null } | undefined;
+        if (profile?.id != null) {
+          useAppStore.getState().applyUserProfileUpdate({
+            id: Number(profile.id),
+            fullName: profile.fullName,
+            avatarUrl: profile.avatarUrl ?? null,
+          });
+        }
+      }),
+      wsClient.onPush('USER_PREFERENCES_UPDATED', (data) => {
+        const prefs = data.preferences as UserPreferences | undefined;
+        if (prefs) {
+          useAppStore.getState().setPreferences(prefs);
+        }
+      }),
       wsClient.onPush('FORCE_LOGOUT', (data) => {
         const msg =
           typeof data.message === 'string'
@@ -389,6 +465,7 @@ export function App() {
       subscribeLogout((reason) => {
         wsClient.disconnect();
         clearWorkspace();
+        setEventPopover({ open: false, event: null });
         setEventModal({ open: false, mode: 'create', event: null });
         setAiQuickOpen(false);
         navigate('/login', { replace: true, state: reason ? { message: reason } : undefined });
@@ -474,41 +551,57 @@ export function App() {
   }, [pushToast]);
 
   const openEventDetail = useCallback(
-    async (eventId: number, occurrenceStart?: string, clickedEvent?: CalendarEvent) => {
-      const cached = clickedEvent || useAppStore.getState().events.get(String(eventId)) || null;
+    async (
+      eventId: number,
+      occurrenceStart?: string,
+      clickedEvent?: CalendarEvent,
+      anchorRect?: DOMRect,
+    ) => {
+      const cached =
+        clickedEvent ||
+        useAppStore.getState().events.get(String(eventId)) ||
+        useAppStore.getState().upcomingEvents.get(String(eventId)) ||
+        null;
       const effectiveOccStart =
         occurrenceStart || cached?.recurrenceInstanceStart || cached?.startTime || null;
       if (cached) {
-        setEventModal({
+        setEventPopover({
           open: true,
-          mode: 'detail',
           event: cached,
           occurrenceStart: effectiveOccStart,
-          externalVersion: null,
+          anchorRect: anchorRect ?? null,
         });
       }
       const latest = await fetchEventDetail(eventId);
       if (latest) {
-        setEventModal({
-          open: true,
-          mode: 'detail',
-          event: latest,
-          occurrenceStart: effectiveOccStart,
-          externalVersion: null,
-        });
+        setEventPopover((prev) =>
+          cached && !prev.open
+            ? prev
+            : {
+                open: true,
+                event: latest,
+                occurrenceStart: effectiveOccStart,
+                anchorRect: anchorRect ?? prev.anchorRect ?? null,
+              },
+        );
       }
     },
     [fetchEventDetail],
   );
 
-  if (!authChecked) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-bg text-muted">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
-        <span className="text-sm font-medium">Đang tải TeamAlarm...</span>
-      </div>
-    );
-  }
+  const openEventDrawerForEdit = useCallback(
+    (ev: CalendarEvent, occStart?: string | null) => {
+      setEventPopover({ open: false, event: null });
+      setEventModal({
+        open: true,
+        mode: 'detail',
+        event: ev,
+        occurrenceStart: occStart || ev.recurrenceInstanceStart || ev.startTime || null,
+        externalVersion: null,
+      });
+    },
+    [],
+  );
 
   const openCreateTask = useCallback((groupId?: number | null, eventId?: number | null, dueAt?: Date | null) => {
     setTaskModal({
@@ -560,6 +653,15 @@ export function App() {
     [fetchTaskDetail],
   );
 
+  if (!authChecked) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-bg text-muted">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
+        <span className="text-sm font-medium">Đang tải TeamAlarm...</span>
+      </div>
+    );
+  }
+
   const protectedWrap = (node: React.ReactNode) =>
     user ? (
       <AppShell
@@ -582,13 +684,13 @@ export function App() {
       <Routes>
         <Route
           path="/"
-          element={user ? <Navigate to="/app/calendar" replace /> : <LandingPage />}
+          element={user ? <Navigate to="/app/today" replace /> : <LandingPage />}
         />
         <Route
           path="/login"
           element={
             user ? (
-              <Navigate to="/app/calendar" replace />
+              <Navigate to="/app/today" replace />
             ) : (
               <LoginPage onAuthenticated={connectAndHydrate} />
             )
@@ -598,11 +700,36 @@ export function App() {
           path="/register"
           element={
             user ? (
-              <Navigate to="/app/calendar" replace />
+              <Navigate to="/app/today" replace />
             ) : (
               <RegisterPage onAuthenticated={connectAndHydrate} />
             )
           }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            user ? <Navigate to="/app/today" replace /> : <ForgotPasswordPage />
+          }
+        />
+        <Route
+          path="/join/:code"
+          element={<JoinGroupPage onRefreshWorkspace={refreshWorkspace} />}
+        />
+        <Route
+          path="/app"
+          element={<Navigate to="/app/today" replace />}
+        />
+        <Route
+          path="/app/today"
+          element={protectedWrap(
+            <TodayPage
+              onCreateEvent={openCreateEvent}
+              onOpenAiQuick={() => setAiQuickOpen(true)}
+              onOpenEvent={openEventDetail}
+              onOpenTask={(t) => void openTaskDetail(t)}
+            />,
+          )}
         />
         <Route
           path="/app/calendar"
@@ -637,10 +764,23 @@ export function App() {
         />
         <Route path="/app/settings" element={protectedWrap(<SettingsPage />)} />
         <Route path="/app/admin" element={protectedWrap(<AdminPage />)} />
-        <Route path="*" element={<Navigate to={user ? '/app/calendar' : '/'} replace />} />
+        <Route path="*" element={<Navigate to={user ? '/app/today' : '/'} replace />} />
       </Routes>
 
-      <EventModal
+      <EventPopover
+        open={eventPopover.open}
+        event={eventPopover.event}
+        occurrenceStart={eventPopover.occurrenceStart}
+        anchorRect={eventPopover.anchorRect}
+        onClose={() => setEventPopover({ open: false, event: null })}
+        onEdit={openEventDrawerForEdit}
+        onChanged={async () => {
+          await Promise.all([refreshCalendar(), refreshUpcomingEvents()]);
+        }}
+        onReloadEvent={fetchEventDetail}
+      />
+
+      <EventDrawer
         open={eventModal.open}
         mode={eventModal.mode}
         event={eventModal.event}
@@ -661,7 +801,9 @@ export function App() {
             initialAiPrompt: undefined,
           }))
         }
-        onSaved={refreshCalendar}
+        onSaved={async () => {
+          await Promise.all([refreshCalendar(), refreshUpcomingEvents()]);
+        }}
         onReloadEvent={fetchEventDetail}
         onOpenTask={(tid) => void openTaskDetail(tid)}
       />

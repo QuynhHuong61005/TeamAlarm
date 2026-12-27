@@ -49,6 +49,7 @@ describe('aiDraftMapper', () => {
       title: '  Họp Sprint  ',
       groupId: '4',
       location: 'C102',
+      meetingUrl: ' https://meet.google.com/abc-defg-hij ',
       description: '',
       startLocal: '2026-12-31T19:00',
       endLocal: '2026-12-31T20:30',
@@ -58,6 +59,7 @@ describe('aiDraftMapper', () => {
     expect(payload.groupId).toBe(4);
     expect(payload.title).toBe('Họp Sprint');
     expect(payload.location).toBe('C102');
+    expect(payload.meetingUrl).toBe('https://meet.google.com/abc-defg-hij');
     expect(payload.description).toBeNull();
     expect(payload.startTime).toContain('2026-12-31T19:00:00');
     expect(payload.endTime).toContain('2026-12-31T20:30:00');

@@ -1,8 +1,10 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
-import { CheckSquare, Repeat } from 'lucide-react';
+import { CheckSquare, Repeat, Video } from 'lucide-react';
 import type { CalendarEvent, TaskItem } from '../../types/api';
 import { isTaskOverdue } from '../../lib/taskUtils';
 import { formatRecurrenceSummaryVN, getEventKey } from '../../lib/recurrence';
+import { resolveMeetingLink } from '../../lib/meetingLink';
+import { computeDragCreateRange } from '../../lib/dragCreate';
 import {
   addDays,
   formatTimeVN,
@@ -30,7 +32,12 @@ interface TimeGridViewProps {
   events: CalendarEvent[];
   deadlineTasks?: TaskItem[];
   onCreateAt: (start: Date, end: Date) => void;
-  onOpenEvent: (eventId: number, occurrenceStart?: string, clickedEvent?: CalendarEvent) => void;
+  onOpenEvent: (
+    eventId: number,
+    occurrenceStart?: string,
+    clickedEvent?: CalendarEvent,
+    anchorRect?: DOMRect,
+  ) => void;
   onOpenTask?: (taskId: number) => void;
   onUpdateEventTime: (event: CalendarEvent, nextStart: Date, nextEnd: Date) => Promise<void>;
 }
@@ -46,6 +53,16 @@ interface DragState {
   deltaDays: number;
   deltaMinutes: number;
   nextEndMinutes: number;
+  anchorRect?: DOMRect;
+}
+
+interface CreateDragState {
+  dayIndex: number;
+  day: Date;
+  anchorY: number;
+  anchorMinutes: number;
+  currentMinutes: number;
+  moved: boolean;
 }
 
 export function TimeGridView({
@@ -65,6 +82,7 @@ export function TimeGridView({
   const colsContainerRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [createDrag, setCreateDrag] = useState<CreateDragState | null>(null);
 
   const days =
     mode === 'day'
@@ -131,6 +149,7 @@ export function TimeGridView({
           finished.event.id,
           finished.event.recurrenceInstanceStart || finished.event.startTime,
           finished.event,
+          finished.anchorRect,
         );
         return;
       }
@@ -160,6 +179,53 @@ export function TimeGridView({
     };
   }, [drag, days.length, mode, onOpenEvent, onUpdateEventTime]);
 
+  // Pointer listeners during drag-to-create on empty grid cells
+  useEffect(() => {
+    if (!createDrag) return;
+
+    const onMove = (e: PointerEvent) => {
+      const dy = e.clientY - createDrag.anchorY;
+      const moved = createDrag.moved || Math.abs(dy) > 6;
+      if (!moved) return;
+      const currentMinutes = createDrag.anchorMinutes + (dy / HOUR_HEIGHT) * 60;
+      setCreateDrag((prev) => (prev ? { ...prev, moved: true, currentMinutes } : null));
+    };
+
+    const onUp = () => {
+      const finished = createDrag;
+      setCreateDrag(null);
+      if (!finished.moved) {
+        const startMin = Math.max(0, Math.min(23 * 60 + 30, snapMinutesTo15(finished.anchorMinutes)));
+        const start = new Date(
+          finished.day.getFullYear(),
+          finished.day.getMonth(),
+          finished.day.getDate(),
+          0,
+          startMin,
+          0,
+        );
+        const end = new Date(start.getTime() + 60 * 60_000);
+        onCreateAt(start, end);
+        return;
+      }
+      const { start, end } = computeDragCreateRange(
+        finished.day,
+        finished.anchorMinutes,
+        finished.currentMinutes,
+      );
+      onCreateAt(start, end);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [createDrag, onCreateAt]);
+
   const startDrag = (
     e: ReactPointerEvent,
     kind: 'move' | 'resize',
@@ -169,6 +235,7 @@ export function TimeGridView({
     if (e.button !== 0) return;
     e.stopPropagation();
 
+    const anchorRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const editable = event.status === 'SCHEDULED' && canEditEvent(event, user, groups);
     if (!editable) {
       if (kind === 'move') {
@@ -176,6 +243,7 @@ export function TimeGridView({
           event.id,
           event.recurrenceInstanceStart || event.startTime,
           event,
+          anchorRect,
         );
       }
       return;
@@ -197,6 +265,7 @@ export function TimeGridView({
       deltaDays: 0,
       deltaMinutes: 0,
       nextEndMinutes: origEnd.getHours() * 60 + origEnd.getMinutes(),
+      anchorRect,
     });
   };
 
@@ -317,15 +386,21 @@ export function TimeGridView({
             return (
               <div
                 key={day.toISOString()}
-                onClick={(e) => {
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   const offsetY = e.clientY - rect.top;
-                  const clickedMin = Math.max(0, Math.min(23 * 60 + 30, snapMinutesTo15((offsetY / HOUR_HEIGHT) * 60)));
-                  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, clickedMin, 0);
-                  const end = new Date(start.getTime() + 60 * 60_000);
-                  onCreateAt(start, end);
+                  const anchorMinutes = Math.max(0, Math.min(1440, (offsetY / HOUR_HEIGHT) * 60));
+                  setCreateDrag({
+                    dayIndex,
+                    day,
+                    anchorY: e.clientY,
+                    anchorMinutes,
+                    currentMinutes: anchorMinutes,
+                    moved: false,
+                  });
                 }}
-                className="relative border-r border-border last:border-r-0"
+                className="relative cursor-crosshair border-r border-border last:border-r-0"
               >
                 {/* Hour lines */}
                 {HOURS.map((h) => (
@@ -335,6 +410,28 @@ export function TimeGridView({
                     style={{ top: `${h * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
                   />
                 ))}
+
+                {/* Drag-to-create preview block */}
+                {createDrag && createDrag.dayIndex === dayIndex && createDrag.moved && (() => {
+                  const preview = computeDragCreateRange(
+                    day,
+                    createDrag.anchorMinutes,
+                    createDrag.currentMinutes,
+                  );
+                  const topPx = (preview.startMinutes / 60) * HOUR_HEIGHT;
+                  const heightPx = Math.max(18, ((preview.endMinutes - preview.startMinutes) / 60) * HOUR_HEIGHT);
+                  return (
+                    <div
+                      className="pointer-events-none absolute inset-x-1 z-30 rounded-lg border-2 border-dashed border-primary bg-primary/15 px-2 py-1 text-[11px] font-semibold text-primary"
+                      style={{ top: `${topPx}px`, height: `${heightPx}px` }}
+                    >
+                      <span className="ta-tabular">
+                        {pad2(Math.floor(preview.startMinutes / 60))}:{pad2(preview.startMinutes % 60)} –{' '}
+                        {pad2(Math.floor(preview.endMinutes / 60))}:{pad2(preview.endMinutes % 60)}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Current time indicator */}
                 {isToday && (
@@ -370,6 +467,7 @@ export function TimeGridView({
                     }
                   }
 
+                  const hasMeetingLink = resolveMeetingLink(ev.meetingUrl, ev.location) != null;
                   return (
                     <div
                       key={evKey}
@@ -380,19 +478,19 @@ export function TimeGridView({
                         height: `${previewHeightPx}px`,
                         left: previewLeftStyle,
                         width: `calc(${widthPct}% - 4px)`,
-                        backgroundColor: ev.color || '#2563EB',
                         zIndex: isBeingDragged ? 40 : 10,
-                      }}
-                      className={`group absolute flex flex-col overflow-hidden rounded-lg px-2 py-1 text-white shadow-sm ring-1 ring-white/20 transition-shadow hover:shadow-md ${
-                        ev.status === 'CANCELLED' ? 'opacity-50 line-through' : ''
-                      } ${isBeingDragged ? 'opacity-90 shadow-xl ring-2 ring-white' : ''} ${
+                        '--ev-color': ev.color || '#2563EB',
+                      } as React.CSSProperties}
+                      className={`ta-event-soft group absolute flex flex-col overflow-hidden rounded-lg px-2 py-1 shadow-xs transition-shadow hover:shadow-md ${
+                        ev.status === 'CANCELLED' ? 'opacity-45 line-through' : ''
+                      } ${isBeingDragged ? 'opacity-95 shadow-xl ring-2 ring-primary' : ''} ${
                         editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                       }`}
                     >
-                      <div className="flex items-center gap-1 truncate text-xs font-semibold leading-tight">
+                      <div className="ta-event-accent-text flex items-center gap-1 truncate text-xs font-semibold leading-tight">
                         {ev.recurring && (
                           <span
-                            className="shrink-0 opacity-90"
+                            className="shrink-0 opacity-85"
                             title={formatRecurrenceSummaryVN(ev.recurrenceRule)}
                           >
                             <Repeat className="h-3 w-3" />
@@ -400,27 +498,32 @@ export function TimeGridView({
                         )}
                         {ev.linkedTaskId != null && (
                           <span
-                            className="shrink-0 opacity-95"
+                            className="shrink-0 opacity-90"
                             title={`Time-block: ${ev.linkedTaskTitle || 'Công việc'}`}
                           >
                             <CheckSquare className="h-3 w-3" />
                           </span>
                         )}
+                        {hasMeetingLink && (
+                          <span className="shrink-0 opacity-90" title="Có link họp trực tuyến">
+                            <Video className="h-3 w-3" />
+                          </span>
+                        )}
                         <span className="truncate">{ev.title}</span>
                       </div>
                       {previewHeightPx >= 34 && (
-                        <div className="truncate text-[10px] opacity-90">
+                        <div className="ta-tabular truncate text-[10px] text-muted">
                           {formatTimeVN(ev.startTime)} – {formatTimeVN(ev.endTime)}
                         </div>
                       )}
                       {previewHeightPx >= 52 && ev.location && (
-                        <div className="truncate text-[10px] opacity-80">{ev.location}</div>
+                        <div className="truncate text-[10px] text-muted/85">{ev.location}</div>
                       )}
 
                       {editable && (
                         <div
                           onPointerDown={(e) => startDrag(e, 'resize', ev, dayIndex)}
-                          className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize touch-none bg-transparent transition group-hover:bg-white/25"
+                          className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize touch-none bg-transparent transition group-hover:bg-primary/20"
                           title="Kéo để thay đổi thời lượng"
                         />
                       )}

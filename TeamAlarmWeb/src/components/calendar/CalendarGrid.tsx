@@ -8,7 +8,12 @@ interface CalendarGridProps {
   events: CalendarEvent[];
   deadlineTasks?: TaskItem[];
   onCreateAt: (start: Date, end: Date) => void;
-  onOpenEvent: (eventId: number, occurrenceStart?: string, clickedEvent?: CalendarEvent) => void;
+  onOpenEvent: (
+    eventId: number,
+    occurrenceStart?: string,
+    clickedEvent?: CalendarEvent,
+    anchorRect?: DOMRect,
+  ) => void;
   onOpenTask?: (taskId: number) => void;
   onUpdateEventTime: (event: CalendarEvent, nextStart: Date, nextEnd: Date) => Promise<void>;
 }

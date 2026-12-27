@@ -1,7 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  Check,
+  Copy,
   Crown,
+  Link2,
   Loader2,
   LogOut,
   Plus,
@@ -13,14 +16,17 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { wsClient } from '../lib/wsClient';
+import { formatDateTimeVN } from '../lib/dateUtils';
 import {
   ROLE_LABELS,
   canChangeMemberRole,
   canManageMembers,
 } from '../lib/permissions';
-import { getInitials } from '../lib/dateUtils';
+import { UserAvatar } from '../components/common/UserAvatar';
+import { PageTransition } from '../components/motion/MotionPrimitives';
 import type {
   GroupInvitation,
+  GroupInviteLink,
   GroupMember,
   GroupRoleCode,
   GroupSummary,
@@ -65,6 +71,16 @@ export function GroupsPage({ onRefreshWorkspace }: GroupsPageProps) {
   const [inviteRole, setInviteRole] = useState<GroupRoleCode>('EDITOR');
   const [inviting, setInviting] = useState(false);
 
+  // Invite links state
+  const [inviteLinks, setInviteLinks] = useState<GroupInviteLink[]>([]);
+  const [linkRole, setLinkRole] = useState<GroupRoleCode>('EDITOR');
+  const [linkExpiryHours, setLinkExpiryHours] = useState<string>('168');
+  const [linkMaxUses, setLinkMaxUses] = useState<string>('');
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [showJoinByCode, setShowJoinByCode] = useState(false);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+
   const loadDetail = useCallback(async (gid: number) => {
     setLoadingDetail(true);
     try {
@@ -82,16 +98,22 @@ export function GroupsPage({ onRefreshWorkspace }: GroupsPageProps) {
 
       if (canManageMembers(g)) {
         try {
-          const invResp = await wsClient.request<{ invitations: GroupInvitation[] }>(
-            'GROUP_INVITATIONS_LIST',
-            { groupId: gid, status: 'PENDING' },
-          );
+          const [invResp, linksResp] = await Promise.all([
+            wsClient.request<{ invitations: GroupInvitation[] }>(
+              'GROUP_INVITATIONS_LIST',
+              { groupId: gid, status: 'PENDING' },
+            ),
+            wsClient.request<{ links: GroupInviteLink[] }>('GROUP_INVITE_LINK_LIST', { groupId: gid }),
+          ]);
           setPendingInvites(invResp.data.invitations || []);
+          setInviteLinks(linksResp.data.links || []);
         } catch {
           setPendingInvites([]);
+          setInviteLinks([]);
         }
       } else {
         setPendingInvites([]);
+        setInviteLinks([]);
       }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Không thể tải thông tin nhóm', 'error');
@@ -275,26 +297,110 @@ export function GroupsPage({ onRefreshWorkspace }: GroupsPageProps) {
     }
   };
 
+  const handleCreateInviteLink = async () => {
+    if (!detailGroup) return;
+    setCreatingLink(true);
+    try {
+      const resp = await wsClient.request<{ link: GroupInviteLink }>('GROUP_INVITE_LINK_CREATE', {
+        groupId: detailGroup.id,
+        intendedRole: linkRole,
+        expiresInHours: linkExpiryHours ? Number(linkExpiryHours) : null,
+        maxUses: linkMaxUses ? Number(linkMaxUses) : null,
+      });
+      setInviteLinks((prev) => [resp.data.link, ...prev]);
+      pushToast(`Đã tạo mã mời ${resp.data.link.code}!`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Không thể tạo link mời', 'error');
+    } finally {
+      setCreatingLink(false);
+    }
+  };
+
+  const handleRevokeInviteLink = async (linkId: number) => {
+    try {
+      const resp = await wsClient.request<{ link: GroupInviteLink }>('GROUP_INVITE_LINK_REVOKE', {
+        linkId,
+      });
+      setInviteLinks((prev) => prev.map((l) => (l.id === linkId ? resp.data.link : l)));
+      pushToast('Đã thu hồi link mời.', 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Không thể thu hồi link mời', 'error');
+    }
+  };
+
+  const handleCopyInviteLink = async (code: string) => {
+    const url = `${window.location.origin}/join/${code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode(null), 1800);
+      pushToast(`Đã sao chép link mời: ${url}`, 'success');
+    } catch {
+      pushToast('Không thể sao chép tự động.', 'warning');
+    }
+  };
+
+  const handleGoJoinByCode = (e: FormEvent) => {
+    e.preventDefault();
+    const raw = joinCodeInput.trim();
+    if (!raw) return;
+    const match = raw.match(/\/join\/([A-Za-z0-9-]+)/);
+    const code = match ? match[1] : raw;
+    navigate(`/join/${encodeURIComponent(code.toUpperCase())}`);
+  };
+
   const onlineSet = activeGroupId != null ? groupOnlineIds.get(activeGroupId) || new Set<number>() : new Set<number>();
   const myRole = detailGroup?.currentUserRole || 'VIEWER';
   const isOwner = myRole === 'OWNER';
   const canManage = detailGroup ? canManageMembers(detailGroup) : false;
 
   return (
-    <div className="flex flex-1 overflow-hidden">
-      <div className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-6 overflow-y-auto p-4 sm:p-6 md:grid-cols-[280px_1fr]">
+    <div className="ta-mesh-subtle flex flex-1 overflow-hidden">
+      <PageTransition className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-6 overflow-y-auto p-4 sm:p-6 md:grid-cols-[280px_1fr]">
         {/* Group list column */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h1 className="text-lg font-bold">Nhóm của tôi</h1>
-            <button
-              type="button"
-              onClick={() => setShowCreate((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover"
-            >
-              <Plus className="h-3.5 w-3.5" /> Tạo nhóm
-            </button>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-lg font-bold tracking-tight">Nhóm của tôi</h1>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowJoinByCode((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg transition hover:bg-surface-2"
+                title="Tham gia bằng mã mời"
+              >
+                <Link2 className="h-3.5 w-3.5 text-primary" /> Nhập mã
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreate((v) => !v)}
+                className="ta-btn-primary inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold"
+              >
+                <Plus className="h-3.5 w-3.5" /> Tạo nhóm
+              </button>
+            </div>
           </div>
+
+          {showJoinByCode && (
+            <form
+              onSubmit={handleGoJoinByCode}
+              className="flex items-center gap-2 rounded-xl border border-border bg-surface p-3 shadow-xs"
+            >
+              <input
+                type="text"
+                required
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value)}
+                placeholder="Dán mã hoặc link mời..."
+                className="min-w-0 flex-1 rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+              />
+              <button
+                type="submit"
+                className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
+              >
+                Mở
+              </button>
+            </form>
+          )}
 
           {showCreate && (
             <form
@@ -484,9 +590,17 @@ export function GroupsPage({ onRefreshWorkspace }: GroupsPageProps) {
                               onClick={() => handleInvite(u.username)}
                               className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-surface-2"
                             >
-                              <span>
-                                <strong>{u.fullName}</strong>{' '}
-                                <span className="text-muted">@{u.username}</span>
+                              <span className="flex items-center gap-2">
+                                <UserAvatar
+                                  userId={u.id}
+                                  avatarUrl={u.avatarUrl}
+                                  name={u.fullName || u.username}
+                                  size="sm"
+                                />
+                                <span>
+                                  <strong>{u.fullName}</strong>{' '}
+                                  <span className="text-muted">@{u.username}</span>
+                                </span>
                               </span>
                               <span className="text-primary">Mời</span>
                             </button>
@@ -538,6 +652,116 @@ export function GroupsPage({ onRefreshWorkspace }: GroupsPageProps) {
                       ))}
                     </div>
                   )}
+
+                  {/* Invite Links Manager */}
+                  <div className="space-y-3 border-t border-border pt-4">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-fg">
+                      <Link2 className="h-3.5 w-3.5 text-primary" /> Link &amp; Mã mời tham gia nhóm
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={linkRole}
+                        onChange={(e) => setLinkRole(e.target.value as GroupRoleCode)}
+                        className="rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                      >
+                        {isOwner && <option value="ADMIN">ADMIN</option>}
+                        <option value="EDITOR">EDITOR</option>
+                        <option value="VIEWER">VIEWER</option>
+                      </select>
+                      <select
+                        value={linkExpiryHours}
+                        onChange={(e) => setLinkExpiryHours(e.target.value)}
+                        className="rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                      >
+                        <option value="24">Hạn 24 giờ</option>
+                        <option value="168">Hạn 7 ngày</option>
+                        <option value="720">Hạn 30 ngày</option>
+                        <option value="">Không hết hạn</option>
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000}
+                        value={linkMaxUses}
+                        onChange={(e) => setLinkMaxUses(e.target.value)}
+                        placeholder="Lượt tối đa"
+                        className="w-28 rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                      />
+                      <button
+                        type="button"
+                        disabled={creatingLink}
+                        onClick={() => void handleCreateInviteLink()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
+                      >
+                        {creatingLink && <Loader2 className="h-3 w-3 animate-spin" />}
+                        Tạo link mời
+                      </button>
+                    </div>
+
+                    {inviteLinks.length > 0 && (
+                      <div className="space-y-1.5">
+                        {inviteLinks.map((l) => {
+                          const revoked = l.revokedAt != null;
+                          const expired = l.expiresAt != null && new Date(l.expiresAt).getTime() <= Date.now();
+                          const exhausted = l.maxUses != null && l.useCount >= l.maxUses;
+                          const active = !revoked && !expired && !exhausted;
+                          return (
+                            <div
+                              key={l.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-bg px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono font-bold text-primary">
+                                    {l.code}
+                                  </code>
+                                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+                                    {l.intendedRole}
+                                  </span>
+                                  <span className="text-muted">
+                                    {l.useCount}/{l.maxUses ?? '∞'} lượt
+                                  </span>
+                                  {!active && (
+                                    <span className="rounded bg-danger/10 px-1.5 py-0.5 text-[10px] font-semibold text-danger">
+                                      {revoked ? 'Đã thu hồi' : expired ? 'Hết hạn' : 'Hết lượt'}
+                                    </span>
+                                  )}
+                                </div>
+                                {l.expiresAt && (
+                                  <div className="mt-0.5 text-[10px] text-muted">
+                                    Hạn: {formatDateTimeVN(l.expiresAt)}
+                                  </div>
+                                )}
+                              </div>
+                              {active && (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyInviteLink(l.code)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-semibold hover:bg-surface-2"
+                                  >
+                                    {copiedCode === l.code ? (
+                                      <Check className="h-3 w-3 text-success" />
+                                    ) : (
+                                      <Copy className="h-3 w-3" />
+                                    )}
+                                    {copiedCode === l.code ? 'Đã chép' : 'Copy link'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRevokeInviteLink(l.id)}
+                                    className="rounded-md px-2 py-1 text-[11px] font-semibold text-danger hover:bg-danger/10"
+                                  >
+                                    Thu hồi
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -565,15 +789,14 @@ export function GroupsPage({ onRefreshWorkspace }: GroupsPageProps) {
                         className="flex flex-wrap items-center justify-between gap-3 py-3"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
-                            {getInitials(m.fullName || m.username)}
-                            <span
-                              className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full ring-2 ring-surface ${
-                                isOnline ? 'bg-success' : 'bg-muted/40'
-                              }`}
-                              title={isOnline ? 'Đang trực tuyến' : 'Ngoại tuyến'}
-                            />
-                          </div>
+                          <UserAvatar
+                            userId={m.userId}
+                            avatarUrl={m.avatarUrl}
+                            name={m.fullName || m.username}
+                            size="lg"
+                            showOnline
+                            online={isOnline}
+                          />
                           <div>
                             <div className="text-sm font-semibold">
                               {m.fullName}
@@ -634,7 +857,7 @@ export function GroupsPage({ onRefreshWorkspace }: GroupsPageProps) {
             </div>
           )}
         </section>
-      </div>
+      </PageTransition>
     </div>
   );
 }

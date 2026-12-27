@@ -14,15 +14,19 @@ import {
   Trash2,
   Unlock,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { wsClient } from '../lib/wsClient';
+import { openMeetingLinkExternal, resolveMeetingLink } from '../lib/meetingLink';
 import { canCreateInGroup } from '../lib/permissions';
 import { canManagePoll, rankPollOptions } from '../lib/pollRanking';
 import { formatDateTimeVN, formatDateVN, formatTimeVN, formatWeekdayShortVN } from '../lib/dateUtils';
 import { CreatePollModal } from '../components/polls/CreatePollModal';
 import { FinalizePollModal } from '../components/polls/FinalizePollModal';
+import { UserAvatar } from '../components/common/UserAvatar';
+import { PageTransition } from '../components/motion/MotionPrimitives';
 import type {
   ConflictCheckResponse,
   MeetingPoll,
@@ -210,11 +214,11 @@ export function PollsPage({ onOpenEvent }: PollsPageProps) {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-5xl space-y-5">
+    <div className="ta-mesh-subtle flex-1 overflow-y-auto p-4 sm:p-6">
+      <PageTransition className="mx-auto max-w-5xl space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 text-xl font-bold text-fg">
+            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-fg">
               <ListChecks className="h-5 w-5 text-primary" />
               Bình chọn giờ họp
             </h1>
@@ -226,7 +230,7 @@ export function PollsPage({ onOpenEvent }: PollsPageProps) {
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-hover"
+              className="ta-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold"
             >
               <Plus className="h-4 w-4" />
               Tạo bình chọn giờ
@@ -301,7 +305,7 @@ export function PollsPage({ onOpenEvent }: PollsPageProps) {
               return (
                 <article
                   key={poll.id}
-                  className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
+                  className="ta-card-elevated overflow-hidden rounded-2xl"
                 >
                   {/* Poll header */}
                   <div className="border-b border-border px-5 py-4">
@@ -350,6 +354,18 @@ export function PollsPage({ onOpenEvent }: PollsPageProps) {
                               <MapPin className="h-3.5 w-3.5" /> {poll.location}
                             </span>
                           )}
+                          {(() => {
+                            const link = resolveMeetingLink(poll.meetingUrl, poll.location);
+                            return link ? (
+                              <button
+                                type="button"
+                                onClick={() => openMeetingLinkExternal(link.url)}
+                                className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary transition hover:bg-primary hover:text-white"
+                              >
+                                <Video className="h-3 w-3" /> {link.label}
+                              </button>
+                            ) : null;
+                          })()}
                           {poll.deadlineAt && poll.status !== 'FINALIZED' && (
                             <span className="font-medium text-amber-700 dark:text-amber-300">
                               Hạn chót: {formatDateTimeVN(poll.deadlineAt)}
@@ -473,25 +489,46 @@ export function PollsPage({ onOpenEvent }: PollsPageProps) {
                               </div>
 
                               {/* Public voters breakdown */}
-                              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
-                                <span className="text-emerald-700 dark:text-emerald-300">
+                              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]">
+                                <div className="flex flex-wrap items-center gap-1 text-emerald-700 dark:text-emerald-300">
                                   <strong>✓ Rảnh ({opt.yesCount})</strong>
-                                  {yesVoters.length > 0
-                                    ? `: ${yesVoters.map((v) => v.fullName).join(', ')}`
-                                    : ''}
-                                </span>
-                                <span className="text-amber-800 dark:text-amber-300">
+                                  {yesVoters.map((v) => (
+                                    <span
+                                      key={v.userId}
+                                      title={v.fullName}
+                                      className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 py-0.5 pl-0.5 pr-2"
+                                    >
+                                      <UserAvatar userId={v.userId} avatarUrl={v.avatarUrl} name={v.fullName || v.username} size="xs" />
+                                      <span>{v.fullName}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1 text-amber-800 dark:text-amber-300">
                                   <strong>? Có thể ({opt.ifNeededCount})</strong>
-                                  {maybeVoters.length > 0
-                                    ? `: ${maybeVoters.map((v) => v.fullName).join(', ')}`
-                                    : ''}
-                                </span>
-                                <span className="text-rose-700 dark:text-rose-300">
+                                  {maybeVoters.map((v) => (
+                                    <span
+                                      key={v.userId}
+                                      title={v.fullName}
+                                      className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 py-0.5 pl-0.5 pr-2"
+                                    >
+                                      <UserAvatar userId={v.userId} avatarUrl={v.avatarUrl} name={v.fullName || v.username} size="xs" />
+                                      <span>{v.fullName}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1 text-rose-700 dark:text-rose-300">
                                   <strong>✕ Bận ({opt.noCount})</strong>
-                                  {noVoters.length > 0
-                                    ? `: ${noVoters.map((v) => v.fullName).join(', ')}`
-                                    : ''}
-                                </span>
+                                  {noVoters.map((v) => (
+                                    <span
+                                      key={v.userId}
+                                      title={v.fullName}
+                                      className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 py-0.5 pl-0.5 pr-2"
+                                    >
+                                      <UserAvatar userId={v.userId} avatarUrl={v.avatarUrl} name={v.fullName || v.username} size="xs" />
+                                      <span>{v.fullName}</span>
+                                    </span>
+                                  ))}
+                                </div>
                               </div>
                             </div>
 
@@ -571,7 +608,7 @@ export function PollsPage({ onOpenEvent }: PollsPageProps) {
             })}
           </div>
         )}
-      </div>
+      </PageTransition>
 
       <CreatePollModal
         open={createOpen}

@@ -6,6 +6,8 @@ import com.mycompany.teamalarm.model.EventReminder;
 import com.mycompany.teamalarm.model.MeetingPoll;
 import com.mycompany.teamalarm.model.Notification;
 import com.mycompany.teamalarm.model.Task;
+import com.mycompany.teamalarm.model.User;
+import com.mycompany.teamalarm.model.UserPreferences;
 import com.mycompany.teamalarm.realtime.RealtimePublisher;
 import com.mycompany.teamalarm.service.NotificationService;
 import java.time.OffsetDateTime;
@@ -90,6 +92,7 @@ public class WsRealtimePublisher implements RealtimePublisher {
         data.put("eventTitle", reminder.getEventTitle());
         data.put("eventDescription", reminder.getEventDescription());
         data.put("eventLocation", reminder.getEventLocation());
+        data.put("eventMeetingUrl", reminder.getEventMeetingUrl());
         data.put("eventStartTime", reminder.getEventStartTime());
         data.put("eventEndTime", reminder.getEventEndTime());
         data.put("groupId", reminder.getGroupId());
@@ -198,6 +201,27 @@ public class WsRealtimePublisher implements RealtimePublisher {
         sessionRegistry.broadcastPush(targetUserIds, "TASK_ALARM_DISMISSED", data);
     }
 
+    @Override
+    public void onUserProfileUpdated(User user, Set<Long> targetUserIds) {
+        if (user == null || user.getId() == null || targetUserIds == null || targetUserIds.isEmpty()) {
+            return;
+        }
+        Map<String, Object> profile = new LinkedHashMap<>();
+        profile.put("id", user.getId());
+        profile.put("username", user.getUsername());
+        profile.put("fullName", user.getFullName());
+        profile.put("avatarUrl", user.getAvatarUrl());
+        sessionRegistry.broadcastPush(targetUserIds, "USER_PROFILE_UPDATED", Map.of("user", profile));
+    }
+
+    @Override
+    public void onUserPreferencesUpdated(Long userId, UserPreferences preferences) {
+        if (userId == null || preferences == null) {
+            return;
+        }
+        sessionRegistry.sendPush(userId, "USER_PREFERENCES_UPDATED", Map.of("preferences", preferences));
+    }
+
     public static Map<String, Object> toTaskAlarmTriggerPayload(TaskAlarmTriggerMessage alarm) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("kind", "TASK");
@@ -244,6 +268,7 @@ public class WsRealtimePublisher implements RealtimePublisher {
         data.put("eventTitle", alarm.eventTitle());
         data.put("eventDescription", alarm.eventDescription());
         data.put("eventLocation", alarm.eventLocation());
+        data.put("eventMeetingUrl", alarm.eventMeetingUrl());
         data.put("eventStartTime", alarm.occurrenceStart());
         data.put("eventEndTime", alarm.occurrenceEnd());
         data.put("occurrenceStart", alarm.occurrenceStart());

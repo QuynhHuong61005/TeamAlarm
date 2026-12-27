@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS events (
     title       VARCHAR(150) NOT NULL,
     description TEXT         NULL,
     location    VARCHAR(150) NULL,
+    meeting_url TEXT         NULL,
     color       VARCHAR(20)  NOT NULL DEFAULT '#3B82F6',
     start_time  TIMESTAMPTZ  NOT NULL,
     end_time    TIMESTAMPTZ  NOT NULL,
@@ -260,6 +261,7 @@ CREATE TABLE IF NOT EXISTS meeting_polls (
     title               VARCHAR(150) NOT NULL,
     description         TEXT         NULL,
     location            VARCHAR(150) NULL,
+    meeting_url         TEXT         NULL,
     color               VARCHAR(20)  NOT NULL DEFAULT '#2563EB',
     duration_minutes    INT          NOT NULL
         CONSTRAINT chk_polls_duration CHECK (duration_minutes >= 15 AND duration_minutes <= 1440),
@@ -447,6 +449,82 @@ CREATE INDEX IF NOT EXISTS idx_notifications_task_id
     ON notifications (task_id)
     WHERE task_id IS NOT NULL;
 
+-- 20. Bảng password_reset_otps: Lưu mã OTP đặt lại mật khẩu dạng băm HMAC-SHA256
+CREATE TABLE IF NOT EXISTS password_reset_otps (
+    id           BIGSERIAL    PRIMARY KEY,
+    user_id      BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    otp_hash     VARCHAR(128) NOT NULL,
+    expires_at   TIMESTAMPTZ  NOT NULL,
+    attempts     INT          NOT NULL DEFAULT 0 CONSTRAINT chk_pwd_reset_attempts CHECK (attempts >= 0),
+    max_attempts INT          NOT NULL DEFAULT 5 CONSTRAINT chk_pwd_reset_max_attempts CHECK (max_attempts >= 1),
+    used_at      TIMESTAMPTZ  NULL,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_reset_otps_user_active
+    ON password_reset_otps (user_id, created_at DESC)
+    WHERE used_at IS NULL;
+
+-- 21. Bảng user_avatars: Lưu ảnh đại diện đã nén & resize (256x256) trực tiếp trong PostgreSQL
+CREATE TABLE IF NOT EXISTS user_avatars (
+    user_id      BIGINT      PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    content_type VARCHAR(50) NOT NULL,
+    image_data   BYTEA       NOT NULL,
+    size_bytes   INT         NOT NULL CONSTRAINT chk_user_avatars_size CHECK (size_bytes > 0),
+    etag         VARCHAR(64) NOT NULL,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 22. Bảng group_invite_links: Link & mã mời tham gia nhóm có hạn dùng, giới hạn lượt và thu hồi
+CREATE TABLE IF NOT EXISTS group_invite_links (
+    id            BIGSERIAL   PRIMARY KEY,
+    group_id      BIGINT      NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    created_by    BIGINT      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code          VARCHAR(24) NOT NULL UNIQUE,
+    intended_role VARCHAR(20) NOT NULL DEFAULT 'EDITOR' REFERENCES group_roles(code) ON DELETE RESTRICT
+        CONSTRAINT chk_group_invite_links_role CHECK (intended_role IN ('ADMIN', 'EDITOR', 'VIEWER')),
+    max_uses      INT         NULL CONSTRAINT chk_group_invite_links_max_uses CHECK (max_uses IS NULL OR max_uses >= 1),
+    use_count     INT         NOT NULL DEFAULT 0 CONSTRAINT chk_group_invite_links_use_count CHECK (use_count >= 0),
+    expires_at    TIMESTAMPTZ NULL,
+    revoked_at    TIMESTAMPTZ NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_invite_links_group_active
+    ON group_invite_links (group_id, created_at DESC)
+    WHERE revoked_at IS NULL;
+
+-- 23. Bảng user_calendar_feeds: Secret iCal Feed URL đồng bộ Google/Apple Calendar
+CREATE TABLE IF NOT EXISTS user_calendar_feeds (
+    user_id          BIGINT      PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    feed_token       VARCHAR(96) NOT NULL UNIQUE,
+    enabled          BOOLEAN     NOT NULL DEFAULT TRUE,
+    include_personal BOOLEAN     NOT NULL DEFAULT TRUE,
+    include_groups   BOOLEAN     NOT NULL DEFAULT TRUE,
+    rotated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 24. Bảng user_preferences: Tùy chỉnh chuông báo thức, DND và lọc thông báo đồng bộ đa thiết bị
+CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id               BIGINT      PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    alarm_sound           VARCHAR(30) NOT NULL DEFAULT 'CHIME'
+        CONSTRAINT chk_user_prefs_sound CHECK (alarm_sound IN ('CHIME', 'GENTLE', 'CLASSIC', 'URGENT', 'DIGITAL')),
+    alarm_volume          INT         NOT NULL DEFAULT 80
+        CONSTRAINT chk_user_prefs_volume CHECK (alarm_volume >= 0 AND alarm_volume <= 100),
+    alarm_repeat          BOOLEAN     NOT NULL DEFAULT TRUE,
+    dnd_enabled           BOOLEAN     NOT NULL DEFAULT FALSE,
+    dnd_start_time        VARCHAR(5)  NOT NULL DEFAULT '22:00',
+    dnd_end_time          VARCHAR(5)  NOT NULL DEFAULT '07:00',
+    dnd_timezone          VARCHAR(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+    dnd_allow_urgent_ping BOOLEAN     NOT NULL DEFAULT TRUE,
+    notify_group_invite   BOOLEAN     NOT NULL DEFAULT TRUE,
+    notify_poll           BOOLEAN     NOT NULL DEFAULT TRUE,
+    notify_task           BOOLEAN     NOT NULL DEFAULT TRUE,
+    notify_event_alarm    BOOLEAN     NOT NULL DEFAULT TRUE,
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================================
 -- TRIGGER PL/pgSQL TỰ ĐỘNG CẬP NHẬT updated_at VÀ TĂNG version
 -- ============================================================================
@@ -505,4 +583,19 @@ CREATE TRIGGER trg_task_checklist_items_updated_at
 DROP TRIGGER IF EXISTS trg_task_alarm_recipient_states_updated_at ON task_alarm_recipient_states;
 CREATE TRIGGER trg_task_alarm_recipient_states_updated_at
     BEFORE UPDATE ON task_alarm_recipient_states
+    FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_user_avatars_updated_at ON user_avatars;
+CREATE TRIGGER trg_user_avatars_updated_at
+    BEFORE UPDATE ON user_avatars
+    FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_user_calendar_feeds_updated_at ON user_calendar_feeds;
+CREATE TRIGGER trg_user_calendar_feeds_updated_at
+    BEFORE UPDATE ON user_calendar_feeds
+    FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_user_preferences_updated_at ON user_preferences;
+CREATE TRIGGER trg_user_preferences_updated_at
+    BEFORE UPDATE ON user_preferences
     FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();

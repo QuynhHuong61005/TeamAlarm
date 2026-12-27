@@ -18,6 +18,7 @@ public class MeetingPoll {
     private String title;
     private String description;
     private String location;
+    private String meetingUrl;
     private String color = "#2563EB";
     private int durationMinutes = 60;
     private OffsetDateTime deadlineAt;
@@ -108,6 +109,14 @@ public class MeetingPoll {
 
     public void setLocation(String location) {
         this.location = location;
+    }
+
+    public String getMeetingUrl() {
+        return meetingUrl;
+    }
+
+    public void setMeetingUrl(String meetingUrl) {
+        this.meetingUrl = meetingUrl;
     }
 
     public String getColor() {

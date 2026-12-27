@@ -34,7 +34,7 @@ export function InvitationsModal({ open, onClose, onChanged }: InvitationsModalP
       <div
         role="dialog"
         aria-modal="true"
-        className="relative z-10 w-full max-w-lg rounded-2xl border border-border bg-surface shadow-2xl"
+        className="ta-glass-strong animate-popover-in relative z-10 w-full max-w-lg rounded-3xl"
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2">
@@ -80,7 +80,7 @@ export function InvitationsModal({ open, onClose, onChanged }: InvitationsModalP
                     <button
                       type="button"
                       onClick={() => respond(inv.id, true)}
-                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover"
+                      className="ta-btn-primary rounded-lg px-3 py-1.5 text-xs font-semibold"
                     >
                       Chấp nhận
                     </button>

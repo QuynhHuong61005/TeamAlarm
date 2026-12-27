@@ -1,29 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   Bell,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Download,
   LogOut,
   Mail,
   Menu,
   Moon,
+  MoonStar,
   Settings,
   Sparkles,
   Sun,
   WifiOff,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { getInitials, startOfWeekMonday, addDays } from '../../lib/dateUtils';
+import { startOfWeekMonday, addDays } from '../../lib/dateUtils';
+import { UserAvatar } from '../common/UserAvatar';
+import { isInQuietHours } from '../../lib/userPreferences';
 import type { CalendarEvent, CalendarViewMode } from '../../types/api';
 import { GlobalSearch } from './GlobalSearch';
+import { UpNextPill } from './UpNextPill';
 
 interface TopBarProps {
   onToggleSidebar: () => void;
   onOpenNotifications: () => void;
   onOpenInvitations: () => void;
   onOpenAiQuick?: () => void;
+  onOpenBriefing: () => void;
+  onOpenIcs: () => void;
+  onOpenEvent: (
+    eventId: number,
+    occurrenceStart?: string,
+    clickedEvent?: CalendarEvent,
+    anchorRect?: DOMRect,
+  ) => void;
   onSelectSearchEvent: (ev: CalendarEvent) => void;
   onLogout: () => Promise<void>;
 }
@@ -55,6 +69,9 @@ export function TopBar({
   onOpenNotifications,
   onOpenInvitations,
   onOpenAiQuick,
+  onOpenBriefing,
+  onOpenIcs,
+  onOpenEvent,
   onSelectSearchEvent,
   onLogout,
 }: TopBarProps) {
@@ -72,6 +89,8 @@ export function TopBar({
   const setAnchorDate = useAppStore((s) => s.setAnchorDate);
   const invitationsCount = useAppStore((s) => s.invitations.length);
   const unreadCount = useAppStore((s) => s.unreadCount);
+  const preferences = useAppStore((s) => s.preferences);
+  const inDnd = isInQuietHours(preferences);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -95,7 +114,7 @@ export function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-surface">
+    <header className="ta-glass-strong sticky top-0 z-30 border-x-0 border-t-0">
       {wsStatus !== 'CONNECTED' && wsStatus !== 'CONNECTING' && (
         <div className="flex items-center justify-center gap-2 bg-amber-500/15 px-3 py-1 text-xs font-medium text-amber-800 dark:text-amber-300">
           <WifiOff className="h-3.5 w-3.5" />
@@ -107,7 +126,7 @@ export function TopBar({
 
       <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-4">
         {/* Left */}
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={onToggleSidebar}
@@ -117,16 +136,18 @@ export function TopBar({
             <Menu className="h-5 w-5" />
           </button>
 
-          <Link to="/app/calendar" className="hidden items-center gap-2 font-semibold sm:flex">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white">
+          <Link to="/app/today" className="hidden items-center gap-2 font-semibold sm:flex">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
               <CalendarClock className="h-4 w-4" />
             </span>
-            <span className="hidden text-base tracking-tight xl:inline">TeamAlarm</span>
+            <span className={`hidden text-[15px] tracking-tight ${isCalendarPage ? '2xl:inline' : 'xl:inline'}`}>
+              TeamAlarm
+            </span>
           </Link>
 
           {isCalendarPage && (
             <>
-              <div className="flex items-center gap-1">
+              <div className="hidden shrink-0 items-center gap-1 sm:flex">
                 <button
                   type="button"
                   onClick={() => shiftDate(-1)}
@@ -138,7 +159,7 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={() => setAnchorDate(new Date())}
-                  className="rounded-lg border border-border px-2.5 py-1 text-xs font-medium transition hover:bg-surface-2"
+                  className="whitespace-nowrap rounded-lg border border-border px-2.5 py-1 text-xs font-medium transition hover:bg-surface-2"
                 >
                   Hôm nay
                 </button>
@@ -151,37 +172,77 @@ export function TopBar({
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
-              <h1 className="truncate text-sm font-semibold sm:text-base">
+              <h1 className="hidden whitespace-nowrap text-sm font-semibold sm:block sm:text-base">
                 {getCalendarTitle(viewMode, anchorDate)}
               </h1>
             </>
           )}
         </div>
 
-        {/* Center search (desktop) */}
-        <div className="hidden flex-1 justify-center px-3 md:flex">
+        {/* Center: Up Next pill + Search */}
+        <div className="hidden min-w-0 flex-1 items-center justify-center gap-2 px-2 md:flex">
+          <UpNextPill onOpenEvent={onOpenEvent} />
           <GlobalSearch onSelectEvent={onSelectSearchEvent} />
         </div>
 
         {/* Right */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           {isCalendarPage && (
-            <div className="hidden items-center rounded-lg border border-border bg-bg p-0.5 sm:flex">
-              {VIEW_OPTIONS.map((opt) => (
-                <button
-                  key={opt.mode}
-                  type="button"
-                  onClick={() => setViewMode(opt.mode)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    viewMode === opt.mode
-                      ? 'bg-surface text-fg shadow-xs'
-                      : 'text-muted hover:text-fg'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="hidden items-center rounded-xl border border-border bg-bg/80 p-0.5 sm:flex">
+                {VIEW_OPTIONS.map((opt) => {
+                  const active = viewMode === opt.mode;
+                  return (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      onClick={() => setViewMode(opt.mode)}
+                      className={`relative rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                        active ? 'text-fg' : 'text-muted hover:text-fg'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="calendar-view-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-lg bg-surface shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={onOpenBriefing}
+                className="hidden h-8 w-8 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10 lg:flex"
+                title="Tóm tắt lịch AI"
+                aria-label="Tóm tắt lịch AI"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenIcs}
+                className="hidden h-8 w-8 items-center justify-center rounded-lg border border-border text-muted transition hover:bg-surface-2 hover:text-fg lg:flex"
+                title="Xuất / Nhập .ics"
+                aria-label="Xuất / Nhập .ics"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+
+          {inDnd && (
+            <Link
+              to="/app/settings"
+              className="hidden items-center gap-1 rounded-full border border-violet-500/35 bg-violet-500/12 px-2 py-1 text-[11px] font-semibold text-violet-700 transition hover:bg-violet-500/20 sm:inline-flex dark:text-violet-300"
+              title="Đang trong khung giờ Không làm phiền (DND) — nhấn để cài đặt"
+            >
+              <MoonStar className="h-3.5 w-3.5" />
+              DND
+            </Link>
           )}
 
           {appConfig.aiEnabled && onOpenAiQuick && (
@@ -243,24 +304,19 @@ export function TopBar({
               className="flex items-center gap-2 rounded-full border border-border bg-bg p-0.5 pr-2 transition hover:bg-surface-2"
               aria-label="Menu tài khoản"
             >
-              {user?.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.fullName}
-                  className="h-7 w-7 rounded-full object-cover"
-                />
-              ) : (
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-white">
-                  {getInitials(user?.fullName || user?.username)}
-                </span>
-              )}
-              <span className="hidden max-w-24 truncate text-xs font-medium lg:inline">
+              <UserAvatar
+                userId={user?.id}
+                avatarUrl={user?.avatarUrl}
+                name={user?.fullName || user?.username}
+                size="md"
+              />
+              <span className={`hidden max-w-24 truncate text-xs font-medium ${isCalendarPage ? '2xl:inline' : 'lg:inline'}`}>
                 {user?.fullName || user?.username}
               </span>
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-11 z-50 w-56 rounded-xl border border-border bg-surface p-1.5 shadow-xl shadow-slate-900/10 dark:shadow-black/40">
+              <div className="ta-glass-strong animate-popover-in absolute right-0 top-11 z-50 w-56 rounded-2xl p-1.5">
                 <div className="border-b border-border px-2.5 py-2">
                   <div className="truncate text-sm font-semibold">{user?.fullName}</div>
                   <div className="truncate text-xs text-muted">@{user?.username}</div>
@@ -290,10 +346,40 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Mobile view switcher & search bar */}
+      {/* Mobile date nav & view switcher */}
       {isCalendarPage && (
-        <div className="flex items-center gap-2 border-t border-border/70 px-3 py-2 md:hidden">
-          <div className="flex flex-1 items-center rounded-lg border border-border bg-bg p-0.5 sm:hidden">
+        <div className="space-y-1.5 border-t border-border/70 px-3 py-1.5 sm:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => shiftDate(-1)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
+                aria-label="Khoảng trước"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnchorDate(new Date())}
+                className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-medium transition hover:bg-surface-2"
+              >
+                Hôm nay
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftDate(1)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
+                aria-label="Khoảng sau"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <h1 className="truncate text-xs font-semibold text-fg">
+              {getCalendarTitle(viewMode, anchorDate)}
+            </h1>
+          </div>
+          <div className="flex flex-1 items-center rounded-lg border border-border bg-bg p-0.5">
             {VIEW_OPTIONS.map((opt) => (
               <button
                 key={opt.mode}
@@ -306,9 +392,6 @@ export function TopBar({
                 {opt.label}
               </button>
             ))}
-          </div>
-          <div className="hidden flex-1 sm:block md:hidden">
-            <GlobalSearch onSelectEvent={onSelectSearchEvent} />
           </div>
         </div>
       )}

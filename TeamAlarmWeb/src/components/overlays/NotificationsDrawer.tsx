@@ -55,7 +55,7 @@ export function NotificationsDrawer({ open, onClose, onOpenEvent, onOpenTask }: 
       <aside
         role="dialog"
         aria-label="Thông báo"
-        className="relative z-10 flex h-full w-full max-w-sm flex-col border-l border-border bg-surface shadow-2xl"
+        className="ta-glass-strong animate-drawer-in relative z-10 flex h-full w-full max-w-sm flex-col border-y-0 border-r-0"
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
           <div className="flex items-center gap-2">

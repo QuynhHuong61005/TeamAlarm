@@ -7,11 +7,17 @@ import { toIsoWithLocalOffset } from '../lib/dateUtils';
 import { performEventTimeChange } from '../lib/eventActions';
 import { CalendarGrid } from '../components/calendar/CalendarGrid';
 import { RecurrenceScopeModal } from '../components/calendar/RecurrenceScopeModal';
+import { PageTransition } from '../components/motion/MotionPrimitives';
 import type { CalendarEvent, RecurrenceEditScope, TaskItem } from '../types/api';
 
 interface CalendarPageProps {
   onCreateAt: (start?: Date, end?: Date) => void;
-  onOpenEvent: (eventId: number, occurrenceStart?: string, clickedEvent?: CalendarEvent) => void;
+  onOpenEvent: (
+    eventId: number,
+    occurrenceStart?: string,
+    clickedEvent?: CalendarEvent,
+    anchorRect?: DOMRect,
+  ) => void;
   onOpenTask?: (taskId: number) => void;
 }
 
@@ -25,7 +31,7 @@ export function CalendarPage({ onCreateAt, onOpenEvent, onOpenTask }: CalendarPa
   const includeCancelled = useAppStore((s) => s.includeCancelled);
   const hiddenGroupIds = useAppStore((s) => s.hiddenGroupIds);
   const replaceEvents = useAppStore((s) => s.replaceEvents);
-  const replaceTasks = useAppStore((s) => s.replaceTasks);
+  const mergeTasks = useAppStore((s) => s.mergeTasks);
   const setLastSyncAt = useAppStore((s) => s.setLastSyncAt);
   const wsStatus = useAppStore((s) => s.wsStatus);
 
@@ -46,16 +52,17 @@ export function CalendarPage({ onCreateAt, onOpenEvent, onOpenTask }: CalendarPa
           dueFrom: toIsoWithLocalOffset(range.from),
           dueTo: toIsoWithLocalOffset(range.to),
         });
-        replaceTasks(taskResp.data.tasks || []);
+        // Merge (non-destructive) so browsing other months never wipes overdue/today tasks from TodayPage
+        mergeTasks(taskResp.data.tasks || []);
       }
     } catch {
       // handled silently if reconnecting
     }
-  }, [viewMode, anchorDate, replaceEvents, replaceTasks, setLastSyncAt, showTaskDeadlinesOnCalendar]);
+  }, [viewMode, anchorDate, replaceEvents, mergeTasks, setLastSyncAt, showTaskDeadlinesOnCalendar]);
 
   useEffect(() => {
     if (wsStatus === 'CONNECTED') {
-      loadEvents();
+      void loadEvents();
     }
   }, [loadEvents, wsStatus]);
 
@@ -120,7 +127,7 @@ export function CalendarPage({ onCreateAt, onOpenEvent, onOpenTask }: CalendarPa
   );
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+    <PageTransition className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <CalendarGrid
         events={filteredEvents}
         deadlineTasks={filteredDeadlineTasks}
@@ -139,15 +146,15 @@ export function CalendarPage({ onCreateAt, onOpenEvent, onOpenTask }: CalendarPa
         onConfirm={handleConfirmRecurringDrag}
       />
 
-      {/* Mobile floating create button */}
+      {/* Mobile floating create button positioned cleanly above BottomNav */}
       <button
         type="button"
         onClick={() => onCreateAt()}
-        className="fixed bottom-5 right-5 z-30 flex h-13 w-13 items-center justify-center rounded-full bg-primary text-white shadow-lg transition hover:bg-primary-hover lg:hidden"
+        className="ta-btn-primary fixed bottom-20 right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full lg:hidden"
         aria-label="Tạo lịch hẹn mới"
       >
-        <Plus className="h-6 w-6" />
+        <Plus className="h-5 w-5" />
       </button>
-    </div>
+    </PageTransition>
   );
 }

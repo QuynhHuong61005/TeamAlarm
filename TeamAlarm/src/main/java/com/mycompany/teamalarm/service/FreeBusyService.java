@@ -172,7 +172,7 @@ public class FreeBusyService {
                 }
                 blocks.sort(Comparator.comparing(FreeBusyAnalyzer.BusyBlock::startTime));
                 members.add(new FreeBusyAnalyzer.MemberBusyData(
-                        m.userId(), m.username(), m.fullName(), m.roleCode(), blocks));
+                        m.userId(), m.username(), m.fullName(), m.roleCode(), m.avatarUrl(), blocks));
             }
 
             List<FreeBusyAnalyzer.SuggestedSlot> suggestions = FreeBusyAnalyzer.findSuggestedSlots(
@@ -193,7 +193,7 @@ public class FreeBusyService {
         }
     }
 
-    private record TargetMember(Long userId, String username, String fullName, String roleCode) {
+    private record TargetMember(Long userId, String username, String fullName, String roleCode, String avatarUrl) {
     }
 
     private List<TargetMember> resolveTargets(
@@ -213,12 +213,14 @@ public class FreeBusyService {
                         gm.getUserId(),
                         gm.getUsername(),
                         gm.getFullName(),
-                        gm.getRoleCode() != null ? gm.getRoleCode().name() : null));
+                        gm.getRoleCode() != null ? gm.getRoleCode().name() : null,
+                        gm.getAvatarUrl()));
             }
         } else {
             User actor = userDao.findById(conn, actorId)
                     .orElseThrow(() -> new ServiceException(ErrorCode.NOT_FOUND, "Không tìm thấy người dùng"));
-            targets.add(new TargetMember(actor.getId(), actor.getUsername(), actor.getFullName(), null));
+            targets.add(new TargetMember(
+                    actor.getId(), actor.getUsername(), actor.getFullName(), null, actor.getAvatarUrl()));
         }
         return targets;
     }

@@ -34,7 +34,16 @@ public final class FreeBusyAnalyzer {
             String username,
             String fullName,
             String roleCode,
+            String avatarUrl,
             List<BusyBlock> blocks) {
+        public MemberBusyData(
+                Long userId,
+                String username,
+                String fullName,
+                String roleCode,
+                List<BusyBlock> blocks) {
+            this(userId, username, fullName, roleCode, null, blocks);
+        }
     }
 
     public record SuggestedSlot(

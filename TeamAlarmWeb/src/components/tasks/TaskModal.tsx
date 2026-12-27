@@ -13,10 +13,12 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Sparkles,
   Trash2,
   Unlink,
   X,
 } from 'lucide-react';
+import { UserAvatar } from '../common/UserAvatar';
 import type {
   ReminderChannel,
   TaskChecklistItem,
@@ -27,6 +29,7 @@ import type {
 } from '../../types/api';
 import { useAppStore } from '../../store/useAppStore';
 import { wsClient, WsApiError } from '../../lib/wsClient';
+import { apiClient, ApiRequestError } from '../../lib/apiClient';
 import {
   TASK_PRIORITY_LABELS,
   TASK_STATUS_LABELS,
@@ -114,6 +117,9 @@ export function TaskModal({
   const [timeblockOpen, setTimeblockOpen] = useState(false);
   const [pingNowTick, setPingNowTick] = useState(() => Date.now());
   const [pinging, setPinging] = useState(false);
+  const [aiSuggesting, setAiSuggesting] = useState(false);
+  const [aiSuggestedItems, setAiSuggestedItems] = useState<string[]>([]);
+  const [aiSelectedItems, setAiSelectedItems] = useState<Set<number>>(new Set());
 
   const pingCooldown = task ? remainingTaskPingSeconds(task.lastPingedAt, pingNowTick) : 0;
 
@@ -127,6 +133,8 @@ export function TaskModal({
     if (!open) return;
     setConflictBanner(null);
     setNewChecklistTitle('');
+    setAiSuggestedItems([]);
+    setAiSelectedItems(new Set());
     setDraftChecklist([]);
 
     if (isCreate) {
@@ -405,7 +413,7 @@ export function TaskModal({
         <div
           role="dialog"
           aria-modal="true"
-          className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+          className="ta-glass-strong animate-popover-in relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
@@ -526,11 +534,30 @@ export function TaskModal({
               <div>
                 <label className="mb-1 block text-xs font-semibold text-muted">Người phụ trách</label>
                 {selectedGroupIdNum == null ? (
-                  <div className="rounded-xl border border-border bg-bg px-3 py-2 text-sm text-muted">
-                    {user?.fullName || 'Chính bạn'} (Cá nhân)
+                  <div className="flex items-center gap-2 rounded-xl border border-border bg-bg px-3 py-2 text-sm text-muted">
+                    <UserAvatar
+                      userId={user?.id}
+                      avatarUrl={user?.avatarUrl}
+                      name={user?.fullName || user?.username}
+                      size="xs"
+                    />
+                    <span className="truncate">{user?.fullName || 'Chính bạn'} (Cá nhân)</span>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
+                    {assigneeId && (() => {
+                      const selMember = memberOptions.find((m) => String(m.userId) === assigneeId);
+                      const avUrl = selMember?.avatarUrl ?? (task && String(task.assigneeId) === assigneeId ? task.assigneeAvatarUrl : null);
+                      const avName = selMember?.fullName ?? (task && String(task.assigneeId) === assigneeId ? task.assigneeFullName : '');
+                      return (
+                        <UserAvatar
+                          userId={Number(assigneeId)}
+                          avatarUrl={avUrl}
+                          name={avName}
+                          size="sm"
+                        />
+                      );
+                    })()}
                     <select
                       disabled={!editable}
                       value={assigneeId}
@@ -702,12 +729,111 @@ export function TaskModal({
 
             {/* Sub-checklist */}
             <div className="rounded-xl border border-border bg-bg/60 p-3">
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-muted">
                   <CheckSquare className="h-3.5 w-3.5 text-primary" />
                   Việc con ({isCreate ? draftChecklist.length : `${checklist.filter((c) => c.completed).length}/${checklist.length}`})
                 </span>
+                {appConfig.aiEnabled && canEditCl && (
+                  <button
+                    type="button"
+                    disabled={aiSuggesting || !title.trim()}
+                    onClick={async () => {
+                      setAiSuggesting(true);
+                      try {
+                        const existing = isCreate ? draftChecklist : checklist.map((c) => c.title);
+                        const res = await apiClient.suggestTaskChecklist({
+                          title: title.trim(),
+                          description: description.trim() || undefined,
+                          existingItems: existing,
+                        });
+                        setAiSuggestedItems(res.items || []);
+                        setAiSelectedItems(new Set((res.items || []).map((_, i) => i)));
+                        if ((res.items || []).length === 0) {
+                          pushToast('AI chưa tìm thêm được bước việc con mới.', 'info');
+                        }
+                      } catch (err) {
+                        pushToast(
+                          err instanceof ApiRequestError ? err.message : 'Không thể gợi ý checklist bằng AI',
+                          'error',
+                        );
+                      } finally {
+                        setAiSuggesting(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/8 px-2 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary/15 disabled:opacity-50"
+                  >
+                    {aiSuggesting ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3 w-3" />
+                    )}
+                    AI gợi ý
+                  </button>
+                )}
               </div>
+
+              {aiSuggestedItems.length > 0 && (
+                <div className="mb-2.5 space-y-2 rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-xs">
+                  <div className="flex items-center justify-between font-semibold text-primary">
+                    <span>Chọn các bước gợi ý ({aiSelectedItems.size}/{aiSuggestedItems.length})</span>
+                    <button
+                      type="button"
+                      onClick={() => setAiSuggestedItems([])}
+                      className="text-muted hover:text-fg"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {aiSuggestedItems.map((sug, idx) => (
+                      <label key={idx} className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={aiSelectedItems.has(idx)}
+                          onChange={(e) => {
+                            const next = new Set(aiSelectedItems);
+                            if (e.target.checked) next.add(idx);
+                            else next.delete(idx);
+                            setAiSelectedItems(next);
+                          }}
+                          className="h-3.5 w-3.5 accent-primary"
+                        />
+                        <span className="text-fg">{sug}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={aiSelectedItems.size === 0}
+                    onClick={async () => {
+                      const picked = aiSuggestedItems.filter((_, i) => aiSelectedItems.has(i));
+                      if (isCreate) {
+                        setDraftChecklist((prev) => [...prev, ...picked]);
+                      } else if (task) {
+                        for (const itemTitle of picked) {
+                          try {
+                            const r = await wsClient.request<{ item: TaskChecklistItem }>('TASK_CHECKLIST_ADD', {
+                              taskId: task.id,
+                              title: itemTitle,
+                            });
+                            if (r.data.item) setChecklist((prev) => [...prev, r.data.item]);
+                          } catch {
+                            // ignore individual error
+                          }
+                        }
+                        await onSaved();
+                      }
+                      setAiSuggestedItems([]);
+                      setAiSelectedItems(new Set());
+                      pushToast(`Đã thêm ${picked.length} bước việc con!`, 'success');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    <Plus className="h-3 w-3" /> Thêm {aiSelectedItems.size} mục đã chọn
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 {isCreate

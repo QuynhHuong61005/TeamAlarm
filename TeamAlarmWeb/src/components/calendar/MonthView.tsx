@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { CheckSquare, Repeat } from 'lucide-react';
+import { CheckSquare, Repeat, Video } from 'lucide-react';
 import type { CalendarEvent, TaskItem } from '../../types/api';
 import { formatRecurrenceSummaryVN, getEventKey } from '../../lib/recurrence';
+import { resolveMeetingLink } from '../../lib/meetingLink';
 import { addDays, formatTimeVN, isSameDay, startOfDay } from '../../lib/dateUtils';
 import { computeMovedRange, getVisibleRange } from '../../lib/calendarLayout';
 import { canEditEvent } from '../../lib/permissions';
@@ -13,7 +14,12 @@ interface MonthViewProps {
   events: CalendarEvent[];
   deadlineTasks?: TaskItem[];
   onCreateAt: (start: Date, end: Date) => void;
-  onOpenEvent: (eventId: number, occurrenceStart?: string, clickedEvent?: CalendarEvent) => void;
+  onOpenEvent: (
+    eventId: number,
+    occurrenceStart?: string,
+    clickedEvent?: CalendarEvent,
+    anchorRect?: DOMRect,
+  ) => void;
   onOpenTask?: (taskId: number) => void;
   onMoveEvent: (event: CalendarEvent, nextStart: Date, nextEnd: Date) => Promise<void>;
 }
@@ -126,6 +132,7 @@ export function MonthView({
                 {dayEvents.slice(0, 3).map((ev) => {
                   const evKey = getEventKey(ev);
                   const draggable = ev.status === 'SCHEDULED' && canEditEvent(ev, user, groups);
+                  const hasMeetingLink = resolveMeetingLink(ev.meetingUrl, ev.location) != null;
                   return (
                     <div
                       key={evKey}
@@ -140,14 +147,20 @@ export function MonthView({
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onOpenEvent(ev.id, ev.recurrenceInstanceStart || ev.startTime, ev);
+                        onOpenEvent(
+                          ev.id,
+                          ev.recurrenceInstanceStart || ev.startTime,
+                          ev,
+                          e.currentTarget.getBoundingClientRect(),
+                        );
                       }}
                       title={`${formatTimeVN(ev.startTime)} ${ev.title}${ev.recurring ? ' • ' + formatRecurrenceSummaryVN(ev.recurrenceRule) : ''}`}
-                      className={`flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium text-white shadow-xs transition hover:brightness-110 ${
-                        ev.status === 'CANCELLED' ? 'opacity-50 line-through' : ''
+                      className={`ta-event-soft flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium transition ${
+                        ev.status === 'CANCELLED' ? 'opacity-45 line-through' : ''
                       } ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
-                      style={{ backgroundColor: ev.color || '#2563EB' }}
+                      style={{ '--ev-color': ev.color || '#2563EB' } as React.CSSProperties}
                     >
+                      {hasMeetingLink && <Video className="ta-event-accent-text h-2.5 w-2.5 shrink-0" />}
                       {ev.recurring && <Repeat className="h-2.5 w-2.5 shrink-0 opacity-90" />}
                       {ev.linkedTaskId != null && (
                         <CheckSquare className="h-2.5 w-2.5 shrink-0 opacity-90" />

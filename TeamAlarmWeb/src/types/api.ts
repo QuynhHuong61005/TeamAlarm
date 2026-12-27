@@ -81,6 +81,7 @@ export interface MemberFreeBusy {
   username: string;
   fullName: string;
   roleCode?: string | null;
+  avatarUrl?: string | null;
   blocks: BusyBlock[];
 }
 
@@ -107,6 +108,8 @@ export interface GroupFreeBusyResponse {
 export interface AppConfig {
   appEnv: string;
   mailEnabled: boolean;
+  passwordResetEnabled?: boolean;
+  avatarMaxSizeBytes?: number;
   aiEnabled?: boolean;
   version: string;
 }
@@ -203,6 +206,7 @@ export interface CalendarEvent {
   title: string;
   description?: string | null;
   location?: string | null;
+  meetingUrl?: string | null;
   color: string;
   startTime: string;
   endTime: string;
@@ -291,6 +295,7 @@ export interface ReminderTriggeredPayload {
   eventTitle: string;
   eventDescription?: string | null;
   eventLocation?: string | null;
+  eventMeetingUrl?: string | null;
   eventStartTime: string;
   eventEndTime: string;
   occurrenceStart?: string;
@@ -301,6 +306,7 @@ export interface ReminderTriggeredPayload {
   triggerReason?: AlarmTriggerReason;
   pingedByFullName?: string | null;
   teamRoster?: AlarmRecipientItem[] | null;
+  isPreview?: boolean;
 }
 
 export interface TaskAlarmTriggeredPayload {
@@ -428,6 +434,7 @@ export interface MeetingPoll {
   title: string;
   description?: string | null;
   location?: string | null;
+  meetingUrl?: string | null;
   color: string;
   durationMinutes: number;
   deadlineAt?: string | null;
@@ -465,6 +472,7 @@ export interface AiEventDraft {
   title: string;
   description?: string | null;
   location?: string | null;
+  meetingUrl?: string | null;
   color: string;
   startTime: string;
   endTime: string;
@@ -492,4 +500,141 @@ export interface AiParseEventResponse {
   draft: AiEventDraft;
   warnings: string[];
   conflicts: AiConflictItem[];
+}
+
+export type AlarmSoundPreset = 'CHIME' | 'GENTLE' | 'CLASSIC' | 'URGENT' | 'DIGITAL';
+
+export interface UserPreferences {
+  userId?: number;
+  alarmSound: AlarmSoundPreset;
+  alarmVolume: number;
+  alarmRepeat: boolean;
+  dndEnabled: boolean;
+  dndStartTime: string;
+  dndEndTime: string;
+  dndTimezone: string;
+  dndAllowUrgentPing: boolean;
+  notifyGroupInvite: boolean;
+  notifyPoll: boolean;
+  notifyTask: boolean;
+  notifyEventAlarm: boolean;
+  updatedAt?: string;
+}
+
+export interface GroupInviteLink {
+  id: number;
+  groupId: number;
+  groupName?: string;
+  groupDescription?: string | null;
+  memberCount?: number;
+  createdBy: number;
+  creatorFullName?: string;
+  code: string;
+  intendedRole: GroupRoleCode;
+  maxUses?: number | null;
+  useCount: number;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  createdAt?: string;
+}
+
+export interface InviteLinkPreview {
+  valid: boolean;
+  reason?: string | null;
+  code: string;
+  groupId?: number | null;
+  groupName?: string | null;
+  groupDescription?: string | null;
+  memberCount: number;
+  intendedRole?: GroupRoleCode | null;
+  expiresAt?: string | null;
+  remainingUses?: number | null;
+}
+
+export interface CalendarFeedSettings {
+  exists: boolean;
+  enabled: boolean;
+  includePersonal: boolean;
+  includeGroups: boolean;
+  feedPath?: string | null;
+  rotatedAt?: string | null;
+}
+
+export interface IcsImportPreviewItem {
+  uid?: string | null;
+  title: string;
+  description?: string | null;
+  location?: string | null;
+  startTime: string;
+  endTime: string;
+  recurrenceRule?: string | null;
+  reminders: number[];
+  duplicate: boolean;
+  warnings: string[];
+}
+
+export interface IcsImportPreviewResult {
+  targetGroupId?: number | null;
+  items: IcsImportPreviewItem[];
+  warnings: string[];
+}
+
+export interface IcsImportCommitResult {
+  importedCount: number;
+  skippedCount: number;
+  createdEventIds: number[];
+  errors: string[];
+}
+
+export interface AiBriefingEventRef {
+  id: number;
+  title: string;
+  startTime: string;
+  endTime: string;
+  groupName?: string | null;
+  conflict: boolean;
+}
+
+export interface AiBriefingTaskRef {
+  id: number;
+  title: string;
+  priority: TaskPriority;
+  dueAt?: string | null;
+  overdue: boolean;
+  groupName?: string | null;
+}
+
+export interface AiBriefingResponse {
+  range: 'TODAY' | 'WEEK';
+  source: 'GEMINI' | 'LOCAL_SMART';
+  headline: string;
+  summary: string;
+  topPriorities: string[];
+  warnings: string[];
+  stats: {
+    eventCount: number;
+    totalMeetingMinutes: number;
+    conflictCount: number;
+    overdueTaskCount: number;
+    dueTaskCount: number;
+    upcomingEvents: AiBriefingEventRef[];
+    upcomingTasks: AiBriefingTaskRef[];
+  };
+}
+
+export interface AiActionItemDraft {
+  title: string;
+  description?: string | null;
+  priority: TaskPriority;
+  dueAt?: string | null;
+  suggestedAssigneeId?: number | null;
+  suggestedAssigneeName?: string | null;
+}
+
+export interface AiActionItemsResponse {
+  eventId: number;
+  groupId?: number | null;
+  canCreateGroupTasks: boolean;
+  items: AiActionItemDraft[];
+  warnings: string[];
 }

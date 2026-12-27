@@ -3,6 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { Loader2, Lock, Search, Shield, Unlock } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { wsClient } from '../lib/wsClient';
+import { UserAvatar } from '../components/common/UserAvatar';
+import { PageTransition } from '../components/motion/MotionPrimitives';
 import type { User, UserStatus } from '../types/api';
 
 export function AdminPage() {
@@ -77,8 +79,8 @@ export function AdminPage() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-5xl space-y-5">
+    <div className="ta-mesh-subtle flex-1 overflow-y-auto p-4 sm:p-6">
+      <PageTransition className="mx-auto max-w-5xl space-y-5">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold">
             <Shield className="h-5 w-5 text-primary" /> Quản trị Tài khoản Hệ thống
@@ -110,7 +112,7 @@ export function AdminPage() {
           </select>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <div className="ta-card-elevated overflow-hidden rounded-2xl">
           {loading ? (
             <div className="flex items-center justify-center py-16 text-sm text-muted">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Đang tải người dùng...
@@ -136,7 +138,17 @@ export function AdminPage() {
                     return (
                       <tr key={u.id} className="hover:bg-bg/60">
                         <td className="px-4 py-3 text-xs text-muted">#{u.id}</td>
-                        <td className="px-4 py-3 font-medium">{u.username}</td>
+                        <td className="px-4 py-3 font-medium">
+                          <span className="inline-flex items-center gap-2">
+                            <UserAvatar
+                              userId={u.id}
+                              avatarUrl={u.avatarUrl}
+                              name={u.fullName || u.username}
+                              size="sm"
+                            />
+                            <span>{u.username}</span>
+                          </span>
+                        </td>
                         <td className="px-4 py-3">{u.fullName}</td>
                         <td className="px-4 py-3 text-muted">{u.email}</td>
                         <td className="px-4 py-3">
@@ -188,7 +200,7 @@ export function AdminPage() {
             </div>
           )}
         </div>
-      </div>
+      </PageTransition>
     </div>
   );
 }

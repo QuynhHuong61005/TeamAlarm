@@ -65,10 +65,10 @@ public class EventDao {
     public Event insert(Connection conn, Event event) throws SQLException {
         String sql = """
                 INSERT INTO events (
-                    group_id, created_by, title, description, location, color, start_time, end_time, status,
+                    group_id, created_by, title, description, location, meeting_url, color, start_time, end_time, status,
                     recurrence_rule, recurrence_until, recurrence_timezone, parent_event_id, recurrence_instance_start
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """;
         long newId;
@@ -78,15 +78,16 @@ public class EventDao {
             ps.setString(3, event.getTitle());
             ps.setString(4, event.getDescription());
             ps.setString(5, event.getLocation());
-            ps.setString(6, event.getColor() != null ? event.getColor() : "#3B82F6");
-            JdbcUtil.setOffsetDateTime(ps, 7, event.getStartTime());
-            JdbcUtil.setOffsetDateTime(ps, 8, event.getEndTime());
-            ps.setString(9, (event.getStatus() != null ? event.getStatus() : EventStatus.SCHEDULED).name());
-            ps.setString(10, event.getRecurrenceRule());
-            JdbcUtil.setOffsetDateTime(ps, 11, event.getRecurrenceUntil());
-            ps.setString(12, event.getRecurrenceTimezone());
-            JdbcUtil.setNullableLong(ps, 13, event.getParentEventId());
-            JdbcUtil.setOffsetDateTime(ps, 14, event.getRecurrenceInstanceStart());
+            ps.setString(6, event.getMeetingUrl());
+            ps.setString(7, event.getColor() != null ? event.getColor() : "#3B82F6");
+            JdbcUtil.setOffsetDateTime(ps, 8, event.getStartTime());
+            JdbcUtil.setOffsetDateTime(ps, 9, event.getEndTime());
+            ps.setString(10, (event.getStatus() != null ? event.getStatus() : EventStatus.SCHEDULED).name());
+            ps.setString(11, event.getRecurrenceRule());
+            JdbcUtil.setOffsetDateTime(ps, 12, event.getRecurrenceUntil());
+            ps.setString(13, event.getRecurrenceTimezone());
+            JdbcUtil.setNullableLong(ps, 14, event.getParentEventId());
+            JdbcUtil.setOffsetDateTime(ps, 15, event.getRecurrenceInstanceStart());
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 newId = rs.getLong("id");
@@ -147,6 +148,7 @@ public class EventDao {
                 SET title = ?,
                     description = ?,
                     location = ?,
+                    meeting_url = ?,
                     color = ?,
                     start_time = ?,
                     end_time = ?,
@@ -161,15 +163,16 @@ public class EventDao {
             ps.setString(1, event.getTitle());
             ps.setString(2, event.getDescription());
             ps.setString(3, event.getLocation());
-            ps.setString(4, event.getColor() != null ? event.getColor() : "#3B82F6");
-            JdbcUtil.setOffsetDateTime(ps, 5, event.getStartTime());
-            JdbcUtil.setOffsetDateTime(ps, 6, event.getEndTime());
-            ps.setString(7, (event.getStatus() != null ? event.getStatus() : EventStatus.SCHEDULED).name());
-            ps.setString(8, event.getRecurrenceRule());
-            JdbcUtil.setOffsetDateTime(ps, 9, event.getRecurrenceUntil());
-            ps.setString(10, event.getRecurrenceTimezone());
-            ps.setLong(11, event.getId());
-            ps.setLong(12, event.getVersion());
+            ps.setString(4, event.getMeetingUrl());
+            ps.setString(5, event.getColor() != null ? event.getColor() : "#3B82F6");
+            JdbcUtil.setOffsetDateTime(ps, 6, event.getStartTime());
+            JdbcUtil.setOffsetDateTime(ps, 7, event.getEndTime());
+            ps.setString(8, (event.getStatus() != null ? event.getStatus() : EventStatus.SCHEDULED).name());
+            ps.setString(9, event.getRecurrenceRule());
+            JdbcUtil.setOffsetDateTime(ps, 10, event.getRecurrenceUntil());
+            ps.setString(11, event.getRecurrenceTimezone());
+            ps.setLong(12, event.getId());
+            ps.setLong(13, event.getVersion());
 
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -772,6 +775,7 @@ public class EventDao {
         e.setTitle(rs.getString("title"));
         e.setDescription(rs.getString("description"));
         e.setLocation(rs.getString("location"));
+        e.setMeetingUrl(rs.getString("meeting_url"));
         e.setColor(rs.getString("color"));
         e.setStartTime(JdbcUtil.getOffsetDateTime(rs, "start_time"));
         e.setEndTime(JdbcUtil.getOffsetDateTime(rs, "end_time"));

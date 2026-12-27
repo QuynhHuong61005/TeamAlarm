@@ -1,9 +1,9 @@
 import { type FormEvent, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarClock, Loader2, Moon, Sun } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { apiClient, ApiRequestError } from '../lib/apiClient';
 import { unlockAudio } from '../lib/alarmAudio';
-import { useAppStore } from '../store/useAppStore';
+import { AuthSpatialLayout } from '../components/layout/AuthSpatialLayout';
 
 interface LoginPageProps {
   onAuthenticated: () => Promise<void>;
@@ -12,20 +12,26 @@ interface LoginPageProps {
 export function LoginPage({ onAuthenticated }: LoginPageProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const theme = useAppStore((s) => s.theme);
-  const toggleTheme = useAppStore((s) => s.toggleTheme);
+  const [searchParams] = useSearchParams();
 
-  const initialBanner = (location.state as { message?: string } | null)?.message || '';
+  const rawRedirect = searchParams.get('redirect') || '';
+  const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/app/today';
+
+  const locState = location.state as { message?: string; variant?: 'success' | 'error' } | null;
+  const initialBanner = locState?.message || '';
+  const initialVariant = locState?.variant === 'success' ? 'success' : 'error';
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState(initialBanner);
+  const [banner, setBanner] = useState<{ message: string; variant: 'success' | 'error' } | null>(
+    initialBanner ? { message: initialBanner, variant: initialVariant } : null,
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     unlockAudio();
-    setError('');
+    setBanner(null);
     setSubmitting(true);
     try {
       await apiClient.login({
@@ -33,12 +39,12 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         password,
       });
       await onAuthenticated();
-      navigate('/app/calendar', { replace: true });
+      navigate(safeRedirect, { replace: true });
     } catch (err) {
       if (err instanceof ApiRequestError) {
-        setError(err.message);
+        setBanner({ message: err.message, variant: 'error' });
       } else {
-        setError('Không thể kết nối tới máy chủ. Vui lòng thử lại.');
+        setBanner({ message: 'Không thể kết nối tới máy chủ. Vui lòng thử lại.', variant: 'error' });
       }
     } finally {
       setSubmitting(false);
@@ -46,88 +52,85 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-bg px-4 py-10 text-fg">
-      <button
-        type="button"
-        onClick={toggleTheme}
-        className="fixed right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface text-muted transition hover:text-fg"
-        aria-label="Chuyển giao diện Sáng / Tối"
-      >
-        {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-      </button>
+    <AuthSpatialLayout>
+      <h1 className="text-center text-2xl font-bold tracking-tight">Đăng nhập</h1>
+      <p className="mt-1.5 text-center text-sm text-muted">
+        Chào mừng trở lại không gian lịch làm việc của bạn
+      </p>
 
-      <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-7 shadow-lg shadow-slate-900/5 dark:shadow-black/30">
-        <Link to="/" className="mb-6 flex items-center justify-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-white">
-            <CalendarClock className="h-5 w-5" />
-          </span>
-          <span className="text-xl font-bold tracking-tight">TeamAlarm</span>
-        </Link>
+      {banner && (
+        <div
+          role="alert"
+          className={`mt-5 rounded-xl border px-3.5 py-2.5 text-sm ${
+            banner.variant === 'success'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+              : 'border-danger/30 bg-danger/10 text-danger'
+          }`}
+        >
+          {banner.message}
+        </div>
+      )}
 
-        <h1 className="text-center text-xl font-semibold">Đăng nhập</h1>
-        <p className="mt-1 text-center text-sm text-muted">
-          Chào mừng trở lại không gian lịch làm việc của bạn
-        </p>
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <div>
+          <label htmlFor="login-identifier" className="mb-1.5 block text-sm font-medium">
+            Tên đăng nhập hoặc Email
+          </label>
+          <input
+            id="login-identifier"
+            type="text"
+            required
+            autoComplete="username"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="ten@domain.com"
+            className="w-full rounded-xl border border-border bg-bg/80 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-sm text-danger"
-          >
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="login-identifier" className="mb-1.5 block text-sm font-medium">
-              Tên đăng nhập hoặc Email
-            </label>
-            <input
-              id="login-identifier"
-              type="text"
-              required
-              autoComplete="username"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="ten@domain.com"
-              className="w-full rounded-xl border border-border bg-bg px-3.5 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium">
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor="login-password" className="text-sm font-medium">
               Mật khẩu
             </label>
-            <input
-              id="login-password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••"
-              className="w-full rounded-xl border border-border bg-bg px-3.5 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-            />
+            <Link
+              to="/forgot-password"
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              Quên mật khẩu?
+            </Link>
           </div>
+          <input
+            id="login-password"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••"
+            className="w-full rounded-xl border border-border bg-bg/80 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-60"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Đăng nhập
-          </button>
-        </form>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="ta-btn-primary flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold disabled:opacity-60"
+        >
+          {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+          Đăng nhập
+        </button>
+      </form>
 
-        <p className="mt-6 text-center text-sm text-muted">
-          Chưa có tài khoản?{' '}
-          <Link to="/register" className="font-semibold text-primary hover:underline">
-            Đăng ký miễn phí
-          </Link>
-        </p>
-      </div>
-    </div>
+      <p className="mt-6 text-center text-sm text-muted">
+        Chưa có tài khoản?{' '}
+        <Link
+          to={rawRedirect ? `/register?redirect=${encodeURIComponent(safeRedirect)}` : '/register'}
+          className="font-semibold text-primary hover:underline"
+        >
+          Đăng ký miễn phí
+        </Link>
+      </p>
+    </AuthSpatialLayout>
   );
 }

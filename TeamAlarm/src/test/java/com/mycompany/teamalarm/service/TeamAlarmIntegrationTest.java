@@ -1039,6 +1039,7 @@ class TeamAlarmIntegrationTest {
         snz.addProperty("firingId", firingId);
         snz.addProperty("snoozeMinutes", 5);
         assertTrue(bob.request("ALARM_SNOOZE", snz).get("ok").getAsBoolean());
+        assertNotNull(alice.awaitPush("ALARM_STATE_CHANGED", 3000), "Snooze must notify group before draining");
         alice.drainPushes();
 
         try (Connection conn = db.getConnection();

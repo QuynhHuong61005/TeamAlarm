@@ -19,11 +19,11 @@ import {
   formatDateVN,
   formatTimeVN,
   formatWeekdayShortVN,
-  getInitials,
   pad2,
   startOfDay,
   toIsoWithLocalOffset,
 } from '../../lib/dateUtils';
+import { UserAvatar } from '../common/UserAvatar';
 import { snapMinutesTo15 } from '../../lib/calendarLayout';
 
 interface FindFreeTimeModalProps {
@@ -251,7 +251,7 @@ export function FindFreeTimeModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="relative z-10 flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-2xl sm:rounded-2xl"
+        className="ta-glass-strong animate-popover-in relative z-10 flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
       >
         {/* Header */}
         <div className="flex items-start justify-between border-b border-border px-5 py-4">
@@ -572,9 +572,12 @@ export function FindFreeTimeModal({
                               className="flex items-stretch border-b border-border/60 last:border-b-0"
                             >
                               <div className="flex w-40 shrink-0 items-center gap-2 border-r border-border bg-surface px-2.5 py-2">
-                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">
-                                  {getInitials(m.fullName || m.username)}
-                                </span>
+                                <UserAvatar
+                                  userId={m.userId}
+                                  avatarUrl={m.avatarUrl}
+                                  name={m.fullName || m.username}
+                                  size="sm"
+                                />
                                 <div className="min-w-0">
                                   <div className="truncate text-xs font-medium text-fg">{m.fullName}</div>
                                   <div className="truncate text-[10px] text-muted">

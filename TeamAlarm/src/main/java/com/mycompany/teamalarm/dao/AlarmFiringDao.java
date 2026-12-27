@@ -86,6 +86,7 @@ public class AlarmFiringDao {
                        e.title       AS event_title,
                        e.description AS event_description,
                        e.location    AS event_location,
+                       e.meeting_url AS event_meeting_url,
                        e.group_id    AS group_id,
                        e.created_by  AS event_created_by,
                        g.name        AS group_name
@@ -110,6 +111,7 @@ public class AlarmFiringDao {
                          e.title       AS event_title,
                          e.description AS event_description,
                          e.location    AS event_location,
+                         e.meeting_url AS event_meeting_url,
                          e.group_id    AS group_id,
                          e.created_by  AS event_created_by,
                          g.name        AS group_name
@@ -126,6 +128,7 @@ public class AlarmFiringDao {
                          e.title       AS event_title,
                          e.description AS event_description,
                          e.location    AS event_location,
+                         e.meeting_url AS event_meeting_url,
                          e.group_id    AS group_id,
                          e.created_by  AS event_created_by,
                          g.name        AS group_name
@@ -585,6 +588,7 @@ public class AlarmFiringDao {
                        e.title       AS event_title,
                        e.description AS event_description,
                        e.location    AS event_location,
+                       e.meeting_url AS event_meeting_url,
                        e.group_id    AS group_id,
                        e.created_by  AS event_created_by,
                        g.name        AS group_name
@@ -618,6 +622,7 @@ public class AlarmFiringDao {
                        e.title       AS event_title,
                        e.description AS event_description,
                        e.location    AS event_location,
+                       e.meeting_url AS event_meeting_url,
                        e.group_id    AS group_id,
                        e.created_by  AS event_created_by,
                        g.name        AS group_name
@@ -676,6 +681,7 @@ public class AlarmFiringDao {
         af.setEventTitle(rs.getString("event_title"));
         af.setEventDescription(rs.getString("event_description"));
         af.setEventLocation(rs.getString("event_location"));
+        af.setEventMeetingUrl(rs.getString("event_meeting_url"));
         af.setGroupId(JdbcUtil.getNullableLong(rs, "group_id"));
         af.setEventCreatedBy(JdbcUtil.getNullableLong(rs, "event_created_by"));
         af.setGroupName(rs.getString("group_name"));

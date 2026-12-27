@@ -86,7 +86,7 @@ export function TimeblockTaskModal({ open, task, onClose, onCreated }: Timeblock
         onSubmit={handleSubmit}
         role="dialog"
         aria-modal="true"
-        className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl"
+        className="ta-glass-strong animate-popover-in relative z-10 w-full max-w-md rounded-3xl p-5"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-base font-bold text-fg">

@@ -87,6 +87,7 @@ public final class DatabaseInitializer {
                 ensureRecurrenceColumns(conn);
                 ensureTaskSchemaUpgrades(conn);
                 ensureNotificationTypesConstraint(conn);
+                ensureMeetingUrlColumns(conn);
                 if (shouldSeed) {
                     SqlScriptRunner.executeScript(conn, "seed.sql");
                 }
@@ -96,6 +97,7 @@ public final class DatabaseInitializer {
                 ensureRecurrenceColumns(conn);
                 ensureTaskSchemaUpgrades(conn);
                 ensureNotificationTypesConstraint(conn);
+                ensureMeetingUrlColumns(conn);
                 if (shouldSeed) {
                     LOG.info("Đang nạp dữ liệu mẫu demo (seed.sql)...");
                     SqlScriptRunner.executeScript(conn, "seed.sql");
@@ -272,6 +274,18 @@ public final class DatabaseInitializer {
                 """;
         try (PreparedStatement add = conn.prepareStatement(addSql)) {
             add.execute();
+        }
+    }
+
+    private static void ensureMeetingUrlColumns(Connection conn) throws SQLException {
+        String[] ddlStatements = {
+            "ALTER TABLE events ADD COLUMN IF NOT EXISTS meeting_url TEXT NULL",
+            "ALTER TABLE meeting_polls ADD COLUMN IF NOT EXISTS meeting_url TEXT NULL"
+        };
+        for (String ddl : ddlStatements) {
+            try (PreparedStatement ps = conn.prepareStatement(ddl)) {
+                ps.execute();
+            }
         }
     }
 

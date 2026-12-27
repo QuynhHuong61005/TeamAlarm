@@ -7,6 +7,8 @@ import com.mycompany.teamalarm.model.MeetingPoll;
 import com.mycompany.teamalarm.model.Notification;
 import com.mycompany.teamalarm.model.Task;
 import com.mycompany.teamalarm.model.TaskPriority;
+import com.mycompany.teamalarm.model.User;
+import com.mycompany.teamalarm.model.UserPreferences;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
@@ -27,6 +29,7 @@ public interface RealtimePublisher {
             String eventTitle,
             String eventDescription,
             String eventLocation,
+            String eventMeetingUrl,
             OffsetDateTime occurrenceStart,
             OffsetDateTime occurrenceEnd,
             Long groupId,
@@ -48,11 +51,33 @@ public interface RealtimePublisher {
                 OffsetDateTime occurrenceEnd,
                 Long groupId,
                 String groupName,
+                Long eventCreatedBy,
                 String triggerReason,
                 String pingedByFullName,
                 List<AlarmRecipientState> teamRoster) {
             this(firingId, reminderId, eventId, remindBeforeMinutes, channel, eventTitle, eventDescription,
-                    eventLocation, occurrenceStart, occurrenceEnd, groupId, groupName, null,
+                    eventLocation, null, occurrenceStart, occurrenceEnd, groupId, groupName, eventCreatedBy,
+                    triggerReason, pingedByFullName, teamRoster);
+        }
+
+        public AlarmTriggerMessage(
+                Long firingId,
+                Long reminderId,
+                Long eventId,
+                int remindBeforeMinutes,
+                String channel,
+                String eventTitle,
+                String eventDescription,
+                String eventLocation,
+                OffsetDateTime occurrenceStart,
+                OffsetDateTime occurrenceEnd,
+                Long groupId,
+                String groupName,
+                String triggerReason,
+                String pingedByFullName,
+                List<AlarmRecipientState> teamRoster) {
+            this(firingId, reminderId, eventId, remindBeforeMinutes, channel, eventTitle, eventDescription,
+                    eventLocation, null, occurrenceStart, occurrenceEnd, groupId, groupName, null,
                     triggerReason, pingedByFullName, teamRoster);
         }
     }
@@ -116,6 +141,14 @@ public interface RealtimePublisher {
     }
 
     default void onTaskAlarmDismissed(Long firingId, String reason, OffsetDateTime snoozeUntil, Set<Long> targetUserIds) {
+        // Mặc định không làm gì
+    }
+
+    default void onUserProfileUpdated(User user, Set<Long> targetUserIds) {
+        // Mặc định không làm gì
+    }
+
+    default void onUserPreferencesUpdated(Long userId, UserPreferences preferences) {
         // Mặc định không làm gì
     }
 }

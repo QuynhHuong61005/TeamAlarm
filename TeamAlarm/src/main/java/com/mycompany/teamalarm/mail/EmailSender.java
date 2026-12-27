@@ -27,5 +27,12 @@ public interface EmailSender {
     default void sendTaskPingAsync(Task task, User actor, User recipient) {
     }
 
+    default void sendPasswordResetOtpAsync(User recipient, String otpCode, int ttlMinutes) {
+    }
+
+    default boolean isMailConfigured() {
+        return false;
+    }
+
     void shutdown();
 }

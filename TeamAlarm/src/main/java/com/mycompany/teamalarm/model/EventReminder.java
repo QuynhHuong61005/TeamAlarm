@@ -19,6 +19,7 @@ public class EventReminder {
     private String eventTitle;
     private String eventDescription;
     private String eventLocation;
+    private String eventMeetingUrl;
     private OffsetDateTime eventStartTime;
     private OffsetDateTime eventEndTime;
     private Long groupId;
@@ -118,6 +119,14 @@ public class EventReminder {
 
     public void setEventLocation(String eventLocation) {
         this.eventLocation = eventLocation;
+    }
+
+    public String getEventMeetingUrl() {
+        return eventMeetingUrl;
+    }
+
+    public void setEventMeetingUrl(String eventMeetingUrl) {
+        this.eventMeetingUrl = eventMeetingUrl;
     }
 
     public OffsetDateTime getEventStartTime() {

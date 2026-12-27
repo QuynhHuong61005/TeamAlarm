@@ -17,6 +17,7 @@ public class Event {
     private String title;
     private String description;
     private String location;
+    private String meetingUrl;
     private String color = "#3B82F6";
     private OffsetDateTime startTime;
     private OffsetDateTime endTime;
@@ -104,6 +105,14 @@ public class Event {
         this.location = location;
     }
 
+    public String getMeetingUrl() {
+        return meetingUrl;
+    }
+
+    public void setMeetingUrl(String meetingUrl) {
+        this.meetingUrl = meetingUrl;
+    }
+
     public String getColor() {
         return color;
     }
@@ -144,6 +153,7 @@ public class Event {
         copy.setTitle(this.title);
         copy.setDescription(this.description);
         copy.setLocation(this.location);
+        copy.setMeetingUrl(this.meetingUrl);
         copy.setColor(this.color);
         copy.setStartTime(occStart);
         copy.setEndTime(occEnd);

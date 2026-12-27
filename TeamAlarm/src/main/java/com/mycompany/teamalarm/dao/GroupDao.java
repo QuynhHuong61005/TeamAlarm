@@ -10,8 +10,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * DAO quản lý bảng groups và group_members (có SELECT JOIN tránh N+1 query
@@ -307,6 +309,34 @@ public class GroupDao {
                 throw new SQLException("Người nhận quyền không phải thành viên của nhóm id=" + groupId);
             }
         }
+    }
+
+    /**
+     * Tìm toàn bộ user_id cùng thuộc ít nhất một nhóm với userId (bao gồm cả chính userId nếu có nhóm).
+     */
+    public Set<Long> findCoMemberUserIds(Long userId) throws SQLException {
+        try (Connection conn = db.getConnection()) {
+            return findCoMemberUserIds(conn, userId);
+        }
+    }
+
+    public Set<Long> findCoMemberUserIds(Connection conn, Long userId) throws SQLException {
+        String sql = """
+                SELECT DISTINCT gm2.user_id
+                FROM group_members gm1
+                JOIN group_members gm2 ON gm1.group_id = gm2.group_id
+                WHERE gm1.user_id = ?
+                """;
+        Set<Long> ids = new LinkedHashSet<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        return ids;
     }
 
     private static Group mapGroupBase(ResultSet rs) throws SQLException {

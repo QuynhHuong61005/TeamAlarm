@@ -50,6 +50,11 @@ public class SmtpEmailService implements EmailSender {
     }
 
     @Override
+    public boolean isMailConfigured() {
+        return isConfigured();
+    }
+
+    @Override
     public void sendReminderAsync(EventReminder reminder, List<User> recipients) {
         if (reminder == null || recipients == null || recipients.isEmpty()) {
             return;
@@ -114,6 +119,52 @@ public class SmtpEmailService implements EmailSender {
         String subject = "[TeamAlarm - Nhắc tiến độ] " + actorName + ": " + nullSafe(task.getTitle(), "Công việc");
         String body = actorName + " vừa thúc tiến độ công việc \"" + nullSafe(task.getTitle(), "Công việc") + "\".";
         mailExecutor.submit(() -> sendSimpleBatchInternal(List.of(recipient), subject, body));
+    }
+
+    @Override
+    public void sendPasswordResetOtpAsync(User recipient, String otpCode, int ttlMinutes) {
+        if (recipient == null || recipient.getEmail() == null || recipient.getEmail().isBlank()
+                || otpCode == null || otpCode.isBlank()) {
+            return;
+        }
+        if (!isConfigured()) {
+            LOG.debug("SmtpEmailService đang tắt hoặc chưa cấu hình SMTP -> bỏ qua gửi OTP tới {}.",
+                    recipient.getEmail());
+            return;
+        }
+        mailExecutor.submit(() -> sendPasswordResetOtpInternal(recipient, otpCode, ttlMinutes));
+    }
+
+    private void sendPasswordResetOtpInternal(User recipient, String otpCode, int ttlMinutes) {
+        Session session = createSmtpSession();
+        String user = config.getMailSmtpUser().trim();
+        String fullName = nullSafe(recipient.getFullName(), recipient.getUsername());
+        String subject = "[TeamAlarm] Mã OTP đặt lại mật khẩu: " + otpCode;
+        try {
+            MimeMessage msg = new MimeMessage(session);
+            msg.setFrom(new InternetAddress(user, config.getMailFromName(), "UTF-8"));
+            msg.setRecipients(Message.RecipientType.TO, InternetAddress.parse(recipient.getEmail().trim(), false));
+            msg.setSubject(subject, "UTF-8");
+
+            String html = "<div style='font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;max-width:480px;'>"
+                    + "<h2 style='color:#2563eb;margin-bottom:8px;'>Đặt lại mật khẩu TeamAlarm</h2>"
+                    + "<p>Xin chào <b>" + escapeHtml(fullName) + "</b>,</p>"
+                    + "<p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <b>@"
+                    + escapeHtml(recipient.getUsername()) + "</b>. Mã xác thực OTP của bạn là:</p>"
+                    + "<div style='margin:20px 0;padding:16px;background:#f1f5f9;border:1px solid #cbd5e1;"
+                    + "border-radius:12px;text-align:center;font-size:32px;font-weight:bold;"
+                    + "letter-spacing:8px;color:#0f172a;font-family:monospace;'>"
+                    + escapeHtml(otpCode) + "</div>"
+                    + "<p>Mã có hiệu lực trong <b>" + ttlMinutes + " phút</b> và tối đa 5 lần nhập sai.</p>"
+                    + "<p style='color:#dc2626;font-size:13px;'><b>Lưu ý:</b> Tuyệt đối không chia sẻ mã này cho bất kỳ ai. "
+                    + "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.</p>"
+                    + "</div>";
+            msg.setContent(html, "text/html; charset=UTF-8");
+            Transport.send(msg);
+            LOG.info("Đã gửi email OTP đặt lại mật khẩu tới {}", recipient.getEmail());
+        } catch (MessagingException | UnsupportedEncodingException e) {
+            LOG.warn("Lỗi gửi email OTP đặt lại mật khẩu tới {}: {}", recipient.getEmail(), e.getMessage());
+        }
     }
 
     private void sendSimpleBatchInternal(List<User> recipients, String subject, String bodyText) {

@@ -8,10 +8,12 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { wsClient } from '../../lib/wsClient';
+import { resolveMeetingLink } from '../../lib/meetingLink';
 import { canCreateInGroup, EVENT_COLORS } from '../../lib/permissions';
 import { getBrowserTimeZone } from '../../lib/aiDraftMapper';
 import {
@@ -60,6 +62,7 @@ export function CreatePollModal({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
+  const [meetingUrl, setMeetingUrl] = useState('');
   const [color, setColor] = useState('#2563EB');
   const [durationMinutes, setDurationMinutes] = useState<number>(60);
   const [deadlineLocal, setDeadlineLocal] = useState('');
@@ -98,6 +101,7 @@ export function CreatePollModal({
     setTitle('');
     setDescription('');
     setLocation('');
+    setMeetingUrl('');
     setColor('#2563EB');
     setDurationMinutes(60);
     setDeadlineLocal('');
@@ -216,6 +220,7 @@ export function CreatePollModal({
         title: title.trim(),
         description: description.trim() || null,
         location: location.trim() || null,
+        meetingUrl: meetingUrl.trim() || null,
         color,
         durationMinutes,
         deadlineAt: deadlineIso,
@@ -238,7 +243,7 @@ export function CreatePollModal({
         onSubmit={handleSubmit}
         role="dialog"
         aria-modal="true"
-        className="relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-2xl sm:rounded-2xl"
+        className="ta-glass-strong animate-popover-in relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2">
@@ -334,7 +339,7 @@ export function CreatePollModal({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-muted">
-                    Địa điểm / Link họp
+                    Địa điểm
                   </label>
                   <div className="relative">
                     <MapPin className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
@@ -343,10 +348,33 @@ export function CreatePollModal({
                       maxLength={150}
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
-                      placeholder="Google Meet / Phòng B204"
+                      placeholder="Phòng B204 / Online"
                       className="w-full rounded-xl border border-border bg-bg py-2 pl-9 pr-3 text-sm text-fg outline-none focus:border-primary"
                     />
                   </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+                      <Video className="h-3.5 w-3.5" /> Link họp trực tuyến (tùy chọn)
+                    </label>
+                    {(() => {
+                      const detected = resolveMeetingLink(meetingUrl, null);
+                      return detected ? (
+                        <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                          {detected.label}
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
+                  <input
+                    type="url"
+                    value={meetingUrl}
+                    onChange={(e) => setMeetingUrl(e.target.value)}
+                    placeholder="https://meet.google.com/... hoặc https://zoom.us/j/..."
+                    className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-primary"
+                  />
                 </div>
 
                 <div>
